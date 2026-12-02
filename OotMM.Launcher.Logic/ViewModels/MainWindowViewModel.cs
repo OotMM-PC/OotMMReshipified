@@ -177,6 +177,7 @@ public sealed class MainWindowViewModel : ViewModelBase
             DeathLink = _settings.DeathLink,
             ContentFilters = _settings.HostContentFilters,
             EntranceMap = _settings.HostEntranceMap,
+            Hints = _settings.HostHints,
             Traps = _settings.Traps.Normalized(),
         };
         var engine = new OotMM.Core.Relay.RelayEngine(storeDir, rules);

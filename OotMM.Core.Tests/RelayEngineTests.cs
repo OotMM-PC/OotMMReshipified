@@ -423,6 +423,19 @@ public class RelayEngineTests : IDisposable
         Assert.Contains($"\"entranceMap\":{(allowed ? "true" : "false")}", meta);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SessionMetaAnnouncesWhetherHintsAreAllowed(bool allowed)
+    {
+        var port = StartEngine(new RelayRules { Hints = allowed });
+        using var p1 = new Wire(port);
+        p1.Send(Hello(1, "p1"));
+        var meta = p1.ReceiveType(RelayProtocol.SessionMeta);
+        Assert.NotNull(meta);
+        Assert.Contains($"\"hints\":{(allowed ? "true" : "false")}", meta);
+    }
+
     [Fact]
     public void Allowlist_RejectsProgressAndUnboundFrames()
     {

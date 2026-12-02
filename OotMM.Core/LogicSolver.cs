@@ -58,6 +58,9 @@ public sealed class LogicSolver
     private readonly List<string> _locationNames = [];
     private readonly List<string> _itemNames = [];
     private readonly List<string> _eventNames = [];
+    private readonly List<string> _areaNames = [];
+    private readonly List<string> _specialNames = [];
+    private readonly Dictionary<string, List<(int Area, int Expr)>> _locationRules = [];
     private readonly Dictionary<string, int> _itemIndex = [];
     private readonly Dictionary<string, int> _eventIndex = [];
     private readonly List<SpecialDef> _specials = [];
@@ -140,6 +143,7 @@ public sealed class LogicSolver
 
                 specialIndex[property.Name] = _specials.Count;
                 _specials.Add(special);
+                _specialNames.Add(property.Name);
             }
         }
 
@@ -260,6 +264,7 @@ public sealed class LogicSolver
         {
             areaIndex[property.Name] = areaIndex.Count;
             _areas.Add(new Area());
+            _areaNames.Add(property.Name);
         }
 
         foreach (var property in areas.EnumerateObject())
@@ -293,6 +298,13 @@ public sealed class LogicSolver
                     }
 
                     area.Locations.Add((locId, (int)location.Value.GetDouble()));
+                    if (!_locationRules.TryGetValue(location.Name, out var rules))
+                    {
+                        rules = [];
+                        _locationRules[location.Name] = rules;
+                    }
+
+                    rules.Add((areaIndex[property.Name], (int)location.Value.GetDouble()));
                 }
             }
 
@@ -716,6 +728,283 @@ public sealed class LogicSolver
         value.TryGetProperty(key, out var field) && field.ValueKind == JsonValueKind.Number
             ? (int)field.GetDouble()
             : 0;
+
+    public sealed record RequirementTerm(string Text, bool? Met, string Key)
+    {
+        public bool Condition => Met is null;
+
+        public bool Equals(RequirementTerm? other) => other is not null && Key == other.Key;
+
+        public override int GetHashCode() => Key.GetHashCode(StringComparison.Ordinal);
+    }
+
+    public sealed record LocationRequirement(string Area, IReadOnlyList<RequirementTerm> Common,
+        IReadOnlyList<IReadOnlyList<RequirementTerm>> Ways, bool Truncated);
+
+    private const int MaxWays = 12;
+
+    private static readonly RequirementTerm MoreWays = new("", false, "");
+
+    private sealed record Folded(Op Op, int Node, IReadOnlyList<Folded> Kids);
+
+    private static readonly Folded FoldedTrue = new(Op.True, -1, []);
+    private static readonly Folded FoldedFalse = new(Op.False, -1, []);
+
+    private static readonly Dictionary<string, string> SpecialTitles = new()
+    {
+        ["BRIDGE"] = "Rainbow Bridge condition",
+        ["MOON"] = "Moon access condition",
+        ["LACS"] = "Light Arrow Cutscene condition",
+        ["GANON_BK"] = "Ganon's Boss Key condition",
+        ["MAJORA"] = "Majora fight condition",
+    };
+
+    public IReadOnlyList<LocationRequirement> Requirements(string location, Input input, IReadOnlySet<string> events,
+        Func<string, int, string> itemName)
+    {
+        var result = new List<LocationRequirement>();
+        var seen = new HashSet<string>();
+        foreach (var (area, folded) in HintRules(location))
+        {
+            var all = Ways(folded, input, events, itemName);
+            var truncated = all.Any(way => way.Contains(MoreWays));
+            var ways = all.Where(way => !way.Contains(MoreWays))
+                .Select(way => way.OrderBy(term => !term.Condition).ToList()).ToList();
+            var common = ways[0].Where(term => ways.All(way => way.Contains(term))).ToList();
+            var rest = ways.Count == 1 ? [] : ways.Select(way => (IReadOnlyList<RequirementTerm>)way.Where(term => !common.Contains(term)).ToList()).ToList();
+
+            string Key(IEnumerable<RequirementTerm> terms) => string.Join("|", terms.Select(term => $"{term.Key}={term.Met}"));
+            var key = $"{truncated}#{Key(common)}#{string.Join("/", rest.Select(Key))}";
+            if (seen.Add(key))
+            {
+                result.Add(new LocationRequirement(_areaNames[area], common, rest, truncated));
+            }
+        }
+
+        return result;
+    }
+
+    public bool HasHint(string location) => HintRules(location).Count > 0;
+
+    private List<(int Area, Folded Rule)> HintRules(string location)
+    {
+        var rules = new List<(int Area, Folded Rule)>();
+        if (!Loaded || LogicMode == "none" || !_locationRules.TryGetValue(location, out var entries))
+        {
+            return rules;
+        }
+
+        foreach (var (area, expr) in entries)
+        {
+            var folded = Fold(expr);
+            if (folded.Op == Op.True || (folded.Op != Op.False && !NeedsItems(folded)))
+            {
+                return [];
+            }
+
+            if (folded.Op != Op.False)
+            {
+                rules.Add((area, folded));
+            }
+        }
+
+        return rules;
+    }
+
+    public static string ReadableName(string id, int count = 1)
+    {
+        var game = id.StartsWith("MM_", StringComparison.Ordinal) ? " (MM)"
+            : id.StartsWith("OOT_", StringComparison.Ordinal) ? " (OoT)" : "";
+        var core = id;
+        foreach (var prefix in new[] { "OOT_", "MM_", "SHARED_" })
+        {
+            if (core.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                core = core[prefix.Length..];
+                break;
+            }
+        }
+
+        var words = core.ToLowerInvariant().Replace('_', ' ');
+        return words.Length == 0 ? id : char.ToUpperInvariant(words[0]) + words[1..] + (count > 1 ? $" x{count}" : "") + game;
+    }
+
+    private Folded Fold(int index)
+    {
+        var node = _nodes[index];
+        switch (node.Op)
+        {
+            case Op.True:
+                return FoldedTrue;
+            case Op.False:
+                return FoldedFalse;
+            case Op.Price:
+                return (node.A >= 0 && node.A < _prices.Count ? _prices[node.A] : 0) <= node.B ? FoldedTrue : FoldedFalse;
+            case Op.SongEventOot:
+            case Op.SongEventMm:
+            {
+                var table = node.Op == Op.SongEventOot ? _songEventsOot : _songEventsMm;
+                return (node.A >= 0 && node.A < table.Count ? table[node.A] : 0) == node.B ? FoldedTrue : FoldedFalse;
+            }
+
+            case Op.And:
+            case Op.Or:
+            {
+                var and = node.Op == Op.And;
+                var kids = new List<Folded>();
+                foreach (var kid in node.Kids)
+                {
+                    var folded = Fold(kid);
+                    if (folded.Op == (and ? Op.False : Op.True))
+                    {
+                        return folded;
+                    }
+
+                    if (folded.Op == (and ? Op.True : Op.False))
+                    {
+                        continue;
+                    }
+
+                    if (folded.Op == node.Op)
+                    {
+                        kids.AddRange(folded.Kids);
+                    }
+                    else
+                    {
+                        kids.Add(folded);
+                    }
+                }
+
+                return kids.Count switch
+                {
+                    0 => and ? FoldedTrue : FoldedFalse,
+                    1 => kids[0],
+                    _ => new Folded(node.Op, index, kids),
+                };
+            }
+
+            default:
+                return new Folded(node.Op, index, []);
+        }
+    }
+
+    private static bool NeedsItems(Folded folded) => folded.Op switch
+    {
+        Op.Or => folded.Kids.All(NeedsItems),
+        Op.And => folded.Kids.Any(NeedsItems),
+        _ => folded.Op is Op.Has or Op.Renewable or Op.License or Op.Event or Op.Masks or Op.Special,
+    };
+
+    private List<List<RequirementTerm>> Ways(Folded folded, Input input, IReadOnlySet<string> events,
+        Func<string, int, string> itemName)
+    {
+        switch (folded.Op)
+        {
+            case Op.Or:
+            {
+                var all = new List<List<RequirementTerm>>();
+                foreach (var group in folded.Kids.GroupBy(SourceFamily))
+                {
+                    if (group.Key.Length > 0 && group.Count() > 1)
+                    {
+                        all.Add([SourceTerm(group.Key, group.ToList(), input, events, itemName)]);
+                        continue;
+                    }
+
+                    foreach (var kid in group)
+                    {
+                        all.AddRange(Ways(kid, input, events, itemName));
+                    }
+                }
+
+                return Prune(all);
+            }
+
+            case Op.And:
+            {
+                var product = new List<List<RequirementTerm>> { new() };
+                foreach (var kid in folded.Kids)
+                {
+                    var options = Ways(kid, input, events, itemName);
+                    product = Prune(product.SelectMany(way => options.Select(option => way.Concat(option).Distinct().ToList())).ToList());
+                }
+
+                return product;
+            }
+
+            default:
+                return [[Term(folded, input, events, itemName)]];
+        }
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex SourcePattern =
+        new(@"^(?:OOT_|MM_|SHARED_)?(.+?)(?:_\d+|_SMALL|_LARGE)?$");
+
+    private static readonly System.Text.RegularExpressions.Regex EventPattern = new(@"^(?:OOT_|MM_|SHARED_)?(.+)$");
+
+    private static readonly System.Text.RegularExpressions.Regex FamilyPattern = new(@"^(?:DEKU_)?(.+?)S?(?:_OR_BOMBCHU)?$");
+
+    private string SourceId(Folded folded) =>
+        folded.Op == Op.Event ? _eventNames[_nodes[folded.Node].Event] : _itemNames[_nodes[folded.Node].Item];
+
+    private string SourceCore(Folded folded) =>
+        (folded.Op == Op.Event ? EventPattern : SourcePattern).Match(SourceId(folded)).Groups[1].Value;
+
+    private string SourceFamily(Folded folded) => folded.Op is Op.Event or Op.Renewable
+        ? FamilyPattern.Match(SourceCore(folded)).Groups[1].Value
+        : "";
+
+    private RequirementTerm SourceTerm(string family, List<Folded> sources, Input input, IReadOnlySet<string> events,
+        Func<string, int, string> itemName)
+    {
+        var game = sources.Select(SourceId).Select(id => id.StartsWith("OOT_", StringComparison.Ordinal) ? "OOT_"
+            : id.StartsWith("MM_", StringComparison.Ordinal) ? "MM_" : "").FirstOrDefault(prefix => prefix.Length > 0) ?? "";
+        var label = SourceCore(sources.FirstOrDefault(source => source.Op == Op.Event) ?? sources[0]);
+        var met = sources.Any(source => Term(source, input, events, itemName).Met == true);
+        return new RequirementTerm(ReadableName(game + label), met, $"source:{family}");
+    }
+
+    private static List<List<RequirementTerm>> Prune(List<List<RequirementTerm>> ways)
+    {
+        var ordered = ways.OrderBy(way => way.Contains(MoreWays))
+            .ThenBy(way => way.Count(term => term.Met == false))
+            .ThenBy(way => way.Count)
+            .ToList();
+        var kept = ordered.Where((way, index) => !ordered.Where((other, otherIndex) => otherIndex != index
+            && other.All(way.Contains) && (other.Count < way.Count || otherIndex < index)).Any()).ToList();
+        if (kept.Count > MaxWays)
+        {
+            var cut = kept.GetRange(MaxWays, kept.Count - MaxWays);
+            kept.RemoveRange(MaxWays, cut.Count);
+            kept.Add([.. cut[0].Where(term => term != MoreWays && cut.All(way => way.Contains(term))), MoreWays]);
+        }
+
+        return kept;
+    }
+
+    private RequirementTerm Term(Folded folded, Input input, IReadOnlySet<string> events, Func<string, int, string> itemName)
+    {
+        var node = _nodes[folded.Node];
+        int Count(Dictionary<string, int> counts, int item) => counts.GetValueOrDefault(_itemNames[item]);
+        var (text, result) = node.Op switch
+        {
+            Op.Has => (itemName(_itemNames[node.Item], node.A), (bool?)(Count(input.Items, node.Item) >= node.A)),
+            Op.Renewable => ($"{itemName(_itemNames[node.Item], 1)} (refillable)", Count(input.Renewables, node.Item) > 0),
+            Op.License => (itemName(_itemNames[node.Item], 1), Count(input.Licenses, node.Item) > 0),
+            Op.Event => (ReadableName(_eventNames[node.Event]), events.Contains(_eventNames[node.Event])),
+            Op.Masks => ($"{node.A} regular masks", _masksRegular.Sum(item => Count(input.Items, item)) >= node.A),
+            Op.Special => (SpecialTitles.GetValueOrDefault(_specialNames[node.Special], ReadableName(_specialNames[node.Special])),
+                _specials[node.Special].Items.Sum(item => Count(input.Items, item))
+                + _specials[node.Special].ItemsUnique.Count(item => Count(input.Items, item) > 0) >= _specials[node.Special].Count),
+            Op.Age => (node.A == 0 ? "As child" : "As adult", null),
+            Op.TimeOot or Op.TimeMm => ("At certain times of day", null),
+            _ => ("With a certain world state", null),
+        };
+        var key = result is null ? $"{node.Op}:{node.A}:{node.U1}:{node.U2}"
+            : node.Op is Op.Event or Op.Renewable ? $"source:{SourceFamily(folded)}"
+            : $"{node.Op}:{text}";
+        return new RequirementTerm(text, result, key);
+    }
 
     private int InternItem(string id)
     {

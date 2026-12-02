@@ -20,6 +20,8 @@ public sealed class OptionsTabViewModel : ViewModelBase
     private bool _stopTransformSlide = true;
     private bool _entranceMap = true;
     private string _entranceMapNote = "";
+    private bool _hintButton;
+    private string _hintsNote = "";
 
     public OptionsTabViewModel(
         int themeIndex, double uiScale, Action<int> onThemeChanged, Action<double> onUiScaleChanged,
@@ -159,6 +161,35 @@ public sealed class OptionsTabViewModel : ViewModelBase
     }
 
     public bool EntranceMapAllowed => _entranceMapNote.Length == 0;
+
+    internal Action<bool>? HintButtonChanged { get; set; }
+
+    public bool HintButton
+    {
+        get => _hintButton;
+        set
+        {
+            if (Set(ref _hintButton, value))
+            {
+                HintButtonChanged?.Invoke(value);
+            }
+        }
+    }
+
+    /// <summary>Why the hint buttons cannot be used right now, or empty when it can.</summary>
+    public string HintsNote
+    {
+        get => _hintsNote;
+        internal set
+        {
+            if (Set(ref _hintsNote, value))
+            {
+                Raise(nameof(HintsAllowed));
+            }
+        }
+    }
+
+    public bool HintsAllowed => _hintsNote.Length == 0;
 
     internal Action<bool>? ContentFiltersChanged { get; set; }
 

@@ -96,6 +96,9 @@ public sealed class MultiworldSync : IDisposable
     /// <summary>Whether the server allows the entrance map; null until its rules arrive.</summary>
     public bool? EntranceMap { get; private set; }
 
+    /// <summary>Whether the server allows the tracker's hint buttons; null until its rules arrive.</summary>
+    public bool? Hints { get; private set; }
+
     public TrapTuning Traps { get; private set; } = new();
     public bool TimerEnabled { get; private set; } = true;
     public int TimerMin { get; private set; }
@@ -324,6 +327,7 @@ public sealed class MultiworldSync : IDisposable
                         "The server has turned the tracker's contents filters off.");
                     EntranceMap = ReadHostRule(
                         line, "entranceMap", EntranceMap, "The server has turned the entrance map off.");
+                    Hints = ReadHostRule(line, "hints", Hints, "The server has turned hints off.");
                     var rules = new List<string>();
                     if (Pvp)
                     {

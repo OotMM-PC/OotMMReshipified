@@ -52,7 +52,7 @@ foreach (var arg in args)
             Console.WriteLine("OoTMM dedicated multiworld server (protocol v4)\n"
                               + "usage: ootmm_server [port] [--pvp] [--friendly-fire] [--pvp-damage=<percent>]\n"
                               + "                    [--death-link=off|team|global] [--no-content-filters]\n"
-                              + "                    [--no-entrance-map]\n"
+                              + "                    [--no-entrance-map] [--no-hints]\n"
                               + "       ootmm_server --register-manifest [--world-state <dir>]\n"
                               + "                    <player1-seed> ... <playerN-seed>\n\n"
                               + "Normal settings load from server.properties next to the executable.");
@@ -71,6 +71,9 @@ foreach (var arg in args)
             continue;
         case "--no-entrance-map":
             config.Rules.EntranceMap = false;
+            continue;
+        case "--no-hints":
+            config.Rules.Hints = false;
             continue;
     }
 
@@ -192,7 +195,7 @@ file sealed class ServerProperties
                         $"[server] server.properties line {lineNo}: invalid pvp-damage value '{value}' (expected {PvpDamage.MinPercent}-{PvpDamage.MaxPercent})");
                     break;
                 case "pvp" or "friendly-fire" or "timer-enabled" or "manifest-bootstrap" or "content-filters"
-                    or "entrance-map":
+                    or "entrance-map" or "hints":
                 {
                     var lowered = value.ToLowerInvariant();
                     var parsed = lowered is "true" or "1" or "yes" or "on";
@@ -210,6 +213,7 @@ file sealed class ServerProperties
                         case "manifest-bootstrap": config.Rules.AllowManifestBootstrap = parsed; break;
                         case "content-filters": config.Rules.ContentFilters = parsed; break;
                         case "entrance-map": config.Rules.EntranceMap = parsed; break;
+                        case "hints": config.Rules.Hints = parsed; break;
                         default: config.Rules.TimerEnabled = parsed; break;
                     }
 
@@ -319,6 +323,9 @@ file sealed class ServerProperties
                 + "# Whether players may use the launcher's Map tab, which marks each shuffled\n"
                 + "# entrance once they have gone through it. A server rule; players cannot override it.\n"
                 + $"entrance-map={(config.Rules.EntranceMap ? "true" : "false")}\n\n"
+                + "# Whether players may use the hint buttons in the launcher's tracker, which show what a check\n"
+                + "# requires. Players turn it on in Options. A server rule; players cannot override it.\n"
+                + $"hints={(config.Rules.Hints ? "true" : "false")}\n\n"
                 + "# Trap tuning for every player in the session. The defaults are the original values.\n"
                 + "# Ice break-out effort in percent (25-400).\n"
                 + "# Damage is dealt over time while the trap lasts, in percent of the original rate (0-1000).\n"

@@ -28,6 +28,7 @@ public sealed class ConfigViewModel : ViewModelBase
     private int _hostDeathLink;
     private bool _hostContentFilters = true;
     private bool _hostEntranceMap = true;
+    private bool _hostHints = true;
     private string _multiworldAddress = "";
     private string _playerName = "";
     private string _statusMessage = "";
@@ -64,6 +65,7 @@ public sealed class ConfigViewModel : ViewModelBase
         _hostDeathLink = (int)settings.DeathLink;
         _hostContentFilters = settings.HostContentFilters;
         _hostEntranceMap = settings.HostEntranceMap;
+        _hostHints = settings.HostHints;
         MmCard.PortAdultModel = settings.PortOotAdultModel;
         MmCard.PortChildModel = settings.PortOotChildModel;
         _multiworldAddress = settings.MultiworldAddress;
@@ -300,6 +302,18 @@ public sealed class ConfigViewModel : ViewModelBase
         set
         {
             if (Set(ref _hostEntranceMap, value))
+            {
+                FormChanged();
+            }
+        }
+    }
+
+    public bool HostHints
+    {
+        get => _hostHints;
+        set
+        {
+            if (Set(ref _hostHints, value))
             {
                 FormChanged();
             }
@@ -779,6 +793,7 @@ public sealed class ConfigViewModel : ViewModelBase
         _settings.DeathLink = (OotMM.Core.Relay.DeathLinkMode)HostDeathLink;
         _settings.HostContentFilters = HostContentFilters;
         _settings.HostEntranceMap = HostEntranceMap;
+        _settings.HostHints = HostHints;
         _settings.Traps = Traps.Current;
         _settings.PortOotAdultModel = MmCard.PortAdultModel;
         _settings.PortOotChildModel = MmCard.PortChildModel;

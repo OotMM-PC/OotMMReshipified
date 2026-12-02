@@ -63,6 +63,18 @@ public sealed class ConfigViewModelTests
     }
 
     [Fact]
+    public void HintsRuleDefaultsToAllowedAndSaves()
+    {
+        var settings = new UiSettings();
+        var config = new ConfigViewModel(settings, new NoPicker(), () => { }, (_, _, _, _) => { });
+        Assert.True(config.HostHints);
+
+        config.HostHints = false;
+        Assert.False(settings.HostHints);
+        Assert.False(new ConfigViewModel(settings, new NoPicker(), () => { }, (_, _, _, _) => { }).HostHints);
+    }
+
+    [Fact]
     public void HostRulesRestoreFromSettings()
     {
         var settings = new UiSettings { EnablePvp = true, EnableFriendlyFire = true, DeathLink = Core.Relay.DeathLinkMode.Team };

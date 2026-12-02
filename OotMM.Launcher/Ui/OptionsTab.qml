@@ -91,6 +91,29 @@ ColumnLayout {
 
     GoldCheck {
         Layout.fillWidth: true
+        text: "Show hint buttons in the tracker"
+        enabled: !!(tab.vm && tab.vm.hintsAllowed)
+        opacity: enabled ? 1 : 0.5
+        on: !!(tab.vm && tab.vm.hintButton && tab.vm.hintsAllowed)
+        ToolTip.visible: hovered
+        ToolTip.delay: 500
+        ToolTip.text: "Adds a hint button to tracker checks that need items, showing what the check requires. The server can turn this off."
+        onFlipped: value => tab.vm.hintButton = value
+    }
+
+    Text {
+        Layout.fillWidth: true
+        Layout.leftMargin: 28
+        visible: text.length > 0
+        wrapMode: Text.WordWrap
+        text: tab.vm ? tab.vm.hintsNote : ""
+        color: theme.dim
+        font.family: theme.font
+        font.pixelSize: 12
+    }
+
+    GoldCheck {
+        Layout.fillWidth: true
         text: "Roll into pots to break them (OoT)"
         on: tab.vm ? tab.vm.potRolling : true
         ToolTip.visible: hovered

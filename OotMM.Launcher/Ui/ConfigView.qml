@@ -260,6 +260,16 @@ Item {
 
                 Chip {
                     visible: view.vm.hostRelay
+                    text: "Hints"
+                    lit: view.vm.hostHints
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 500
+                    ToolTip.text: "Server rule: players may turn on hint buttons in the tracker, which show what a check requires. Turn off to keep everyone working it out themselves."
+                    onClicked: view.vm.hostHints = !view.vm.hostHints
+                }
+
+                Chip {
+                    visible: view.vm.hostRelay
                     text: ["Death link: Off", "Death link: Team", "Death link: Global"][view.vm.hostDeathLink]
                     lit: view.vm.hostDeathLink !== 0
                     ToolTip.visible: hovered

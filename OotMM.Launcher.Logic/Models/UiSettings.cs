@@ -22,6 +22,7 @@ public sealed class UiSettings
     public OotMM.Core.Relay.DeathLinkMode DeathLink { get; set; }
     public bool HostContentFilters { get; set; } = true;
     public bool HostEntranceMap { get; set; } = true;
+    public bool HostHints { get; set; } = true;
 
     public bool EnableDeathLink
     {
@@ -52,6 +53,7 @@ public sealed class UiSettings
     public bool StopTransformSlide { get; set; } = true;
     public bool ContentFilters { get; set; }
     public bool EntranceMap { get; set; } = true;
+    public bool HintButton { get; set; }
     public OotMM.Core.TrapTuning Traps { get; set; } = new();
 
     public double UiScale { get; set; } = 1.0;

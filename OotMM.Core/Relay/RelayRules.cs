@@ -39,6 +39,7 @@ public sealed class RelayRules
     public bool AllowManifestBootstrap { get; set; } = true;
     public bool ContentFilters { get; set; } = true;
     public bool EntranceMap { get; set; } = true;
+    public bool Hints { get; set; } = true;
     public TrapTuning Traps { get; set; } = new();
 }
 

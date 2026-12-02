@@ -4,6 +4,32 @@ using OotMM.Core;
 
 namespace OotMM.Launcher.ViewModels;
 
+public sealed class HintLineViewModel : ViewModelBase
+{
+    private readonly IReadOnlyList<(string Text, bool? Met)> _parts;
+
+    internal HintLineViewModel(int depth, bool heading, bool bullet, IReadOnlyList<(string Text, bool? Met)> parts)
+    {
+        Depth = depth;
+        Heading = heading;
+        Bullet = bullet;
+        _parts = parts;
+    }
+
+    internal static HintLineViewModel Empty { get; } = new(0, false, false, []);
+
+    public int Depth { get; }
+
+    public bool Heading { get; }
+
+    public bool Bullet { get; }
+
+    public string Text => string.Concat(_parts.Select(part => part.Text));
+
+    public string Rich(string met, string missing, string plain) => string.Concat(_parts.Select(part =>
+        $"<span style=\"color:{part.Met switch { true => met, false => missing, null => plain }}\">{System.Net.WebUtility.HtmlEncode(part.Text)}</span>"));
+}
+
 public sealed class CheckRowViewModel : ViewModelBase
 {
     private bool _collected;
@@ -33,6 +59,8 @@ public sealed class CheckRowViewModel : ViewModelBase
     public ContentClass Content { get; init; }
 
     public bool Required { get; init; }
+
+    public bool HasHint { get; init; }
 
     public bool Collected
     {
@@ -105,6 +133,8 @@ public sealed class TrackerTabViewModel : ViewModelBase
     private string _ootContentLabels = "Any contents";
     private string _mmContentLabels = "Any contents";
     private int _scrollResetToken;
+    private bool _showHints;
+    private CheckRowViewModel? _hintRow;
 
     private static readonly (string Label, ContentClass Kind)[] ContentKinds =
     [
@@ -119,6 +149,110 @@ public sealed class TrackerTabViewModel : ViewModelBase
     ];
 
     internal Func<string, bool>? ForceUnlockSender { get; set; }
+
+    internal Func<string, IReadOnlyList<LogicSolver.LocationRequirement>>? HintSource { get; set; }
+
+    /// <summary>Whether the player turned the hint buttons on and the session allows them.</summary>
+    public bool ShowHints
+    {
+        get => _showHints;
+        internal set
+        {
+            if (Set(ref _showHints, value) && !value)
+            {
+                CloseHint();
+            }
+        }
+    }
+
+    public bool HintOpen => _hintRow is not null;
+
+    public string HintTitle => _hintRow?.Name ?? "";
+
+    public ObservableCollection<HintLineViewModel> HintLines { get; private set; } = [];
+
+    public HintLineViewModel HintLineAt(int index) =>
+        index >= 0 && index < HintLines.Count ? HintLines[index] : HintLineViewModel.Empty;
+
+    public void ShowHint(int index)
+    {
+        _hintRow = _showHints && index >= 0 && index < VisibleChecks.Count && VisibleChecks[index].HasHint
+            ? VisibleChecks[index] : null;
+        RebuildHint();
+    }
+
+    public void CloseHint()
+    {
+        _hintRow = null;
+        RebuildHint();
+    }
+
+    private void RebuildHint()
+    {
+        var lines = new ObservableCollection<HintLineViewModel>();
+        if (_hintRow is not null && HintSource is not null)
+        {
+            var requirements = HintSource(_hintRow.Name);
+            foreach (var requirement in requirements)
+            {
+                var depth = 0;
+                if (requirements.Count > 1)
+                {
+                    lines.Add(new HintLineViewModel(0, true, false, [($"In {requirement.Area}:", null)]));
+                    depth = 1;
+                }
+
+                var conditions = requirement.Common.Where(term => term.Condition).ToList();
+                var needs = requirement.Common.Where(term => !term.Condition).ToList();
+                List<(string Text, bool? Met)> opening = [.. conditions.SelectMany((term, index) =>
+                    new (string Text, bool? Met)[] { (index == 0 ? term.Text : Lower(term.Text), null), (", ", null) })];
+                string Start(string word) => conditions.Count == 0 ? char.ToUpperInvariant(word[0]) + word[1..] : word;
+                if (requirement.Ways.Count == 0)
+                {
+                    lines.Add(new HintLineViewModel(depth, false, false, [.. opening, (Start("needs "), null), .. Joined(needs, " + ")]));
+                }
+                else
+                {
+                    lines.Add(new HintLineViewModel(depth, false, false, needs.Count == 0
+                        ? [.. opening, (Start("any of:"), null)]
+                        : [.. opening, (Start("needs "), null), .. Joined(needs, " + "), (", and any of:", null)]));
+                    foreach (var way in requirement.Ways)
+                    {
+                        lines.Add(new HintLineViewModel(depth + 1, false, true, Joined(way, " + ")));
+                    }
+                }
+
+                if (requirement.Truncated)
+                {
+                    lines.Add(new HintLineViewModel(requirement.Ways.Count == 0 ? depth : depth + 1, false, false,
+                        [("Other ways exist too.", null)]));
+                }
+            }
+        }
+
+        HintLines = lines;
+        Raise(nameof(HintLines));
+        Raise(nameof(HintOpen));
+        Raise(nameof(HintTitle));
+    }
+
+    private static string Lower(string text) => char.ToLowerInvariant(text[0]) + text[1..];
+
+    private static List<(string Text, bool? Met)> Joined(IReadOnlyList<LogicSolver.RequirementTerm> terms, string separator)
+    {
+        var parts = new List<(string Text, bool? Met)>();
+        foreach (var term in terms)
+        {
+            if (parts.Count > 0)
+            {
+                parts.Add((separator, null));
+            }
+
+            parts.Add((term.Text, term.Met));
+        }
+
+        return parts;
+    }
 
     /// <summary>Changes whenever the user changes a filter, so the list can jump back to the top only then.</summary>
     public int ScrollResetToken => _scrollResetToken;
@@ -560,7 +694,19 @@ public sealed class TrackerTabViewModel : ViewModelBase
         Raise(nameof(CollectedFraction));
     }
 
-    public void NotifyCheckStatesChanged() => RaiseListChanged();
+    public void NotifyCheckStatesChanged()
+    {
+        RaiseListChanged();
+        if (_hintRow is not null)
+        {
+            if (_hintRow.Collected)
+            {
+                _hintRow = null;
+            }
+
+            RebuildHint();
+        }
+    }
 
     public void LoadSampleData()
     {

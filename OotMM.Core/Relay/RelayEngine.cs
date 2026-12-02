@@ -98,7 +98,8 @@ public sealed class RelayEngine
             + (_rules.DeathLink != DeathLinkMode.Off ? $" ({DeathLinkModes.Tag(_rules.DeathLink)} death link enabled)" : "")
             + (_rules.Traps.IsOriginal ? "" : " (custom traps)")
             + (_rules.ContentFilters ? "" : " (tracker contents filters off)")
-            + (_rules.EntranceMap ? "" : " (entrance map off)"));
+            + (_rules.EntranceMap ? "" : " (entrance map off)")
+            + (_rules.Hints ? "" : " (hints off)"));
         Log($"[relay] check state persists in {_storeDir}");
 
         var lastMeta = SessionMetaLine();
@@ -288,6 +289,7 @@ public sealed class RelayEngine
         + $",\"timerMin\":{_rules.TimerMinPercent},\"timerMax\":{_rules.TimerMaxPercent}"
         + $",\"contentFilters\":{(_rules.ContentFilters ? "true" : "false")}"
         + $",\"entranceMap\":{(_rules.EntranceMap ? "true" : "false")}"
+        + $",\"hints\":{(_rules.Hints ? "true" : "false")}"
         + $",\"traps\":{_rules.Traps.ToMetaJson()}}}\n";
 
     private bool ReceiveFrom(ClientConn client)

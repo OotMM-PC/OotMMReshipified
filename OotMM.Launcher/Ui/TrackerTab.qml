@@ -430,6 +430,37 @@ ColumnLayout {
                         font.pixelSize: 12
                     }
                 }
+
+                AbstractButton {
+                    id: hintButton
+                    Layout.alignment: Qt.AlignTop
+                    implicitWidth: 17
+                    implicitHeight: 17
+                    visible: !!(tab.vm && tab.vm.showHints) && row.check.hasHint && !row.check.collected
+                    hoverEnabled: true
+                    Accessible.name: "Show what this check requires"
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 500
+                    ToolTip.text: "Show what this check requires"
+                    onClicked: tab.vm.showHint(row.index)
+
+                    background: Rectangle {
+                        radius: width / 2
+                        color: theme.alpha(theme.accent, hintButton.hovered ? 0.4 : 0.2)
+                        border.width: 1
+                        border.color: hintButton.hovered ? theme.accentBright : theme.alpha(theme.accent, 0.7)
+                    }
+
+                    contentItem: Text {
+                        text: "?"
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        color: hintButton.hovered ? theme.accentBright : theme.accent
+                        font.family: theme.font
+                        font.pixelSize: 11
+                        font.weight: Font.DemiBold
+                    }
+                }
             }
 
             HoverHandler {
@@ -440,6 +471,69 @@ ColumnLayout {
             TapHandler {
                 enabled: row.clickable || row.check.isArmed
                 onTapped: tab.vm.clickVisible(row.index)
+            }
+        }
+    }
+
+    readonly property bool hintOpen: !!(tab.vm && tab.vm.hintOpen)
+    onHintOpenChanged: hintOpen ? hintPopup.open() : hintPopup.close()
+    Component.onCompleted: if (hintOpen) hintPopup.open()
+
+    PanelPopup {
+        id: hintPopup
+        anchors.centerIn: parent
+        width: tab.width
+        height: Math.min(implicitHeight, tab.height)
+        title: tab.vm ? tab.vm.hintTitle : ""
+        onClosed: if (tab.vm) tab.vm.closeHint()
+
+        Text {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            text: "What the check itself requires. Getting to it is not included."
+            color: theme.dim
+            font.family: theme.font
+            font.pixelSize: 12
+        }
+
+        ListView {
+            id: hintList
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.min(contentHeight, 440)
+            clip: true
+            model: tab.vm ? tab.vm.hintLines : []
+            ScrollBar.vertical: ScrollBar { }
+
+            delegate: RowLayout {
+                id: line
+                required property int index
+                readonly property var hint: tab.vm.hintLineAt(index)
+                width: hintList.width - 12
+                spacing: 6
+
+                Item {
+                    implicitWidth: line.hint.depth * 14
+                }
+
+                Text {
+                    visible: line.hint.bullet
+                    text: "\u2022"
+                    color: theme.faint
+                    font.family: theme.font
+                    font.pixelSize: 13
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: line.hint.heading ? line.hint.text
+                          : line.hint.rich(theme.success.toString(), theme.faint.toString(), theme.text.toString())
+                    textFormat: line.hint.heading ? Text.PlainText : Text.RichText
+                    color: line.hint.heading ? theme.accentBright : theme.text
+                    font.family: theme.font
+                    font.pixelSize: 13
+                    font.weight: line.hint.heading ? Font.DemiBold : Font.Normal
+                }
             }
         }
     }

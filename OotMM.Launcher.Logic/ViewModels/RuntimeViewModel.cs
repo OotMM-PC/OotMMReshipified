@@ -17,6 +17,8 @@ public sealed class RuntimeViewModel : ViewModelBase
     private bool _showSidebar;
     private int _selectedTabIndex;
     private bool _showMapTab;
+    private LogicSolver.Input _logicInput = new();
+    private readonly HashSet<string> _logicEvents = [];
     private bool _isRunning;
     private bool _isFinalizingSync;
     private long _seenReceiptRevision;
@@ -66,8 +68,11 @@ public sealed class RuntimeViewModel : ViewModelBase
             ContentFiltersChanged = ApplyContentFilters,
             EntranceMap = settings.EntranceMap,
             EntranceMapChanged = ApplyEntranceMap,
+            HintButton = settings.HintButton,
+            HintButtonChanged = ApplyHintButton,
         };
         Tracker.ContentFiltersEnabled = settings.ContentFilters;
+        Tracker.ShowHints = settings.HintButton;
         Progress = new ProgressTabViewModel();
         Map = new MapTabViewModel();
         _tabs = [Tracker, Log, SessionTab, Options, Progress, Map];
@@ -123,6 +128,17 @@ public sealed class RuntimeViewModel : ViewModelBase
         vm.Map.Attach(coordinator.EntranceMap);
         vm.Options.RestartGame = coordinator.RestartGame;
 
+        var solver = new LogicSolver();
+        if (solver.LoadFromSeedFile(coordinator.Session.SeedPath))
+        {
+            vm._solver = solver;
+            if (solver.LogicMode != "none")
+            {
+                var itemName = HintItemNames.For(coordinator.Session.Seed);
+                vm.Tracker.HintSource = name => solver.Requirements(name, vm._logicInput, vm._logicEvents, itemName);
+            }
+        }
+
         var localPlayer = coordinator.Session.Seed.PlayerId;
         foreach (var placement in coordinator.Session.Seed.Placements)
         {
@@ -139,6 +155,7 @@ public sealed class RuntimeViewModel : ViewModelBase
                 InLogic = true,
                 Content = ContainerContents.Classify(coordinator.Session.Seed, placement),
                 Required = placement.Required == true,
+                HasHint = vm.Tracker.HintSource is not null && solver.HasHint(check.Name),
             };
             if (vm._checkRows.TryAdd(Identity.CheckKey(check.Game, check.Id), row))
             {
@@ -148,12 +165,6 @@ public sealed class RuntimeViewModel : ViewModelBase
 
         vm.Tracker.SetChecks(vm._checkRows.Values,
                              coordinator.Session.Seed.Placements.Any(p => p.Required is not null));
-
-        var solver = new LogicSolver();
-        if (solver.LoadFromSeedFile(coordinator.Session.SeedPath))
-        {
-            vm._solver = solver;
-        }
 
         coordinator.StateChanged += vm.RefreshFromCoordinator;
         coordinator.EventLogged += message => vm.Log.Add(DateTime.Now.ToString("HH:mm"), message);
@@ -165,6 +176,7 @@ public sealed class RuntimeViewModel : ViewModelBase
         vm.UpdateContentAccess();
         vm.UpdateContentFilterRule();
         vm.UpdateEntranceMapRule();
+        vm.UpdateHintsRule();
         vm.Tracker.NotifyCheckStatesChanged();
         return vm;
     }
@@ -327,6 +339,7 @@ public sealed class RuntimeViewModel : ViewModelBase
         UpdateMultiworldStatus();
         UpdateContentFilterRule();
         UpdateEntranceMapRule();
+        UpdateHintsRule();
         if (_coordinator.EntranceRevision != _seenEntranceRevision || _coordinator.MapPosition != _seenMapPosition)
         {
             _seenEntranceRevision = _coordinator.EntranceRevision;
@@ -457,6 +470,19 @@ public sealed class RuntimeViewModel : ViewModelBase
     {
         Options.EntranceMapNote = HostRuleNote(_coordinator?.Multiworld?.EntranceMap);
         ShowMapTab = _settings.EntranceMap && Options.EntranceMapAllowed;
+    }
+
+    private void ApplyHintButton(bool hints)
+    {
+        _settings.HintButton = hints;
+        _settings.Save();
+        UpdateHintsRule();
+    }
+
+    private void UpdateHintsRule()
+    {
+        Options.HintsNote = HostRuleNote(_coordinator?.Multiworld?.Hints);
+        Tracker.ShowHints = _settings.HintButton && Options.HintsAllowed;
     }
 
     private string HostRuleNote(bool? allowed) =>
@@ -607,7 +633,9 @@ public sealed class RuntimeViewModel : ViewModelBase
             }
         }
 
-        var reachable = _solver.Solve(input);
+        _logicEvents.Clear();
+        var reachable = _solver.Solve(input, _logicEvents);
+        _logicInput = input;
         foreach (var (placement, row) in _placementRows)
         {
             row.InLogic = reachable.Contains(placement.Check.Name);

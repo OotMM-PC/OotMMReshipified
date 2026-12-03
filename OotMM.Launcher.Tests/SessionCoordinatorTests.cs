@@ -91,6 +91,70 @@ public sealed class SessionCoordinatorTests
     }
 
     [Fact]
+    public void ACheckThatCouldNotBeSavedIsRetriedUntilItIsRecorded()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "ootmm-reward-" + Guid.NewGuid());
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var session = RewardSession(directory);
+            var statePath = session.StatePath;
+            using var coordinator = new SessionCoordinator(session, startingGame: Game.Mm);
+            var messages = new List<string>();
+            coordinator.EventLogged += messages.Add;
+            var blocker = Path.Combine(directory, "blocker");
+            File.WriteAllText(blocker, "file blocks state directory");
+            typeof(OotMM.Core.Session).GetProperty("StatePath")!.SetValue(session, Path.Combine(blocker, "state.json"));
+
+            Assert.False((bool)InvokeResult(coordinator, "HandleCheckCollected", "mm:MM_REWARD_ALIAS", true));
+            Invoke(coordinator, "QueueUnsavedCheck", "mm:MM_REWARD_ALIAS", true);
+            Invoke(coordinator, "RetryUnsavedChecks");
+            Assert.Empty(coordinator.CompletedChecks);
+            Assert.Single(UnsavedChecks(coordinator));
+
+            typeof(OotMM.Core.Session).GetProperty("StatePath")!.SetValue(session, statePath);
+            Invoke(coordinator, "RetryUnsavedChecks");
+
+            Assert.Equal(["mm:MM_REWARD"], coordinator.CompletedChecks);
+            Assert.Equal("Fairy Ocarina", Rewards(coordinator)["mm:MM_REWARD"].Name);
+            Assert.Empty(UnsavedChecks(coordinator));
+            Assert.Contains("mm:MM_REWARD", File.ReadAllText(statePath));
+            Assert.Equal(["Could not save progress to disk.", "Progress saved again.", "[MM] Reward: found Fairy Ocarina"], messages);
+        }
+        finally
+        {
+            Directory.Delete(directory, true);
+        }
+    }
+
+    [Fact]
+    public void ARetriedCheckFromAGameNoLongerRunningIsRecordedWithoutAPrompt()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "ootmm-reward-" + Guid.NewGuid());
+        Directory.CreateDirectory(directory);
+        try
+        {
+            using var coordinator = new SessionCoordinator(RewardSession(directory), startingGame: Game.Oot);
+            Invoke(coordinator, "QueueUnsavedCheck", "mm:MM_REWARD", true);
+            Invoke(coordinator, "RetryUnsavedChecks");
+
+            Assert.Equal(["mm:MM_REWARD"], coordinator.CompletedChecks);
+            Assert.Empty(UnsavedChecks(coordinator));
+        }
+        finally
+        {
+            Directory.Delete(directory, true);
+        }
+    }
+
+    private static System.Collections.ICollection UnsavedChecks(SessionCoordinator coordinator) =>
+        (System.Collections.ICollection)typeof(SessionCoordinator)
+            .GetField("_unsavedChecks", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(coordinator)!;
+
+    private static object InvokeResult(SessionCoordinator coordinator, string method, params object[] args) =>
+        typeof(SessionCoordinator).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(coordinator, args)!;
+
+    [Fact]
     public void CheckAliasesResolveOnceToTheCanonicalDurableReward()
     {
         var directory = Path.Combine(Path.GetTempPath(), "ootmm-reward-" + Guid.NewGuid());
@@ -253,9 +317,11 @@ public sealed class SessionCoordinatorTests
                 File.WriteAllText(Path.Combine(directory, name), "{}");
             }
             using var coordinator = new SessionCoordinator(session, startingGame: Game.Mm);
+            Invoke(coordinator, "QueueUnsavedCheck", "mm:MM_REWARD", true);
 
             Assert.True(coordinator.ResetSeedProgress());
 
+            Assert.Empty(UnsavedChecks(coordinator));
             Assert.All(dropped, name => Assert.False(File.Exists(Path.Combine(directory, name))));
             Assert.True(File.Exists(Path.Combine(directory, "unrelated.json")));
         }

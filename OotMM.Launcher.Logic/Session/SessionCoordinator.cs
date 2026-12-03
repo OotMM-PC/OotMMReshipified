@@ -34,6 +34,9 @@ public sealed class SessionCoordinator : IDisposable
     private ulong _saveRequestCounter;
     private DateTime _stateStamp = DateTime.MinValue;
     private bool _stateDirty;
+    private bool _saveFailing;
+    private readonly List<(string CheckKey, bool Present)> _unsavedChecks = [];
+    private DateTime _unsavedRetryAt = DateTime.MinValue;
     private TrapTuning _traps = new();
     private bool _initialSyncDone;
     private bool _ended;
@@ -469,6 +472,7 @@ public sealed class SessionCoordinator : IDisposable
         }
 
         CompletedChecks.Clear();
+        _unsavedChecks.Clear();
         _resolvedCheckRewards.Clear();
         _endgameBosses.Clear();
         _renewalGrants.Clear();
@@ -702,6 +706,10 @@ public sealed class SessionCoordinator : IDisposable
 
         DrainActiveOutbox();
         SyncCompletedFromState(force: false);
+        if (DateTime.UtcNow >= _unsavedRetryAt)
+        {
+            RetryUnsavedChecks();
+        }
         _multiworld?.Tick(CompletedChecks, ActiveInbox);
         if (_multiworld is not null)
         {
@@ -949,8 +957,18 @@ public sealed class SessionCoordinator : IDisposable
         });
         if (!DurableFile.WriteAtomic(_session.StatePath, json))
         {
-            LogEvent("Could not persist check progress; it will be retried.");
+            if (!_saveFailing)
+            {
+                _saveFailing = true;
+                LogEvent("Could not save progress to disk.");
+            }
             return false;
+        }
+
+        if (_saveFailing)
+        {
+            _saveFailing = false;
+            LogEvent("Progress saved again.");
         }
 
         try
@@ -1100,7 +1118,10 @@ public sealed class SessionCoordinator : IDisposable
                     if (GameIpcProtocol.TryParseCheckCollected(
                             ipcEvent.Message, out var checkKey, out var presentationRequested, out _))
                     {
-                        HandleCheckCollected(checkKey, presentationRequested);
+                        if (!HandleCheckCollected(checkKey, presentationRequested))
+                        {
+                            QueueUnsavedCheck(checkKey, presentationRequested);
+                        }
                         break;
                     }
                     if (GameIpcProtocol.TryParseCrossGameTransition(
@@ -1536,12 +1557,41 @@ public sealed class SessionCoordinator : IDisposable
         _stateDirty = true;
     }
 
-    private void HandleCheckCollected(string reportedCheckKey, bool presentationRequested = false)
+    private void QueueUnsavedCheck(string checkKey, bool present)
+    {
+        var index = _unsavedChecks.FindIndex(entry => entry.CheckKey == checkKey);
+        if (index >= 0)
+        {
+            _unsavedChecks[index] = (checkKey, present || _unsavedChecks[index].Present);
+        }
+        else
+        {
+            _unsavedChecks.Add((checkKey, present));
+        }
+        _unsavedRetryAt = DateTime.UtcNow.AddSeconds(1);
+    }
+
+    private void RetryUnsavedChecks()
+    {
+        while (_unsavedChecks.Count > 0)
+        {
+            var (checkKey, present) = _unsavedChecks[0];
+            var stillActive = ResolveLocalCheck(checkKey)?.Check.Game == ActiveGame;
+            if (!HandleCheckCollected(checkKey, present && stillActive))
+            {
+                _unsavedRetryAt = DateTime.UtcNow.AddSeconds(1);
+                return;
+            }
+            _unsavedChecks.RemoveAt(0);
+        }
+    }
+
+    private bool HandleCheckCollected(string reportedCheckKey, bool presentationRequested = false)
     {
         if (ResolveLocalCheck(reportedCheckKey) is not { } placement)
         {
             LogEvent($"Game reported unknown or foreign-world check {reportedCheckKey}; not recorded.");
-            return;
+            return true;
         }
 
         var game = placement.Check.Game;
@@ -1550,7 +1600,7 @@ public sealed class SessionCoordinator : IDisposable
         if (presentationRequested && game != ActiveGame)
         {
             LogEvent("Game requested a reward from a different game instance.");
-            return;
+            return true;
         }
         var isNew = !CompletedChecks.Contains(checkKey);
         if (isNew || presentationRequested && !_resolvedCheckRewards.ContainsKey(checkKey))
@@ -1568,7 +1618,7 @@ public sealed class SessionCoordinator : IDisposable
             var reward = ProgressiveItemNames.ResolveCheck(_session.Seed, game, checkId, priorInventory);
             if (reward is null)
             {
-                return;
+                return true;
             }
             _resolvedCheckRewards[checkKey] = reward.Item;
         }
@@ -1578,7 +1628,7 @@ public sealed class SessionCoordinator : IDisposable
             {
                 CompletedChecks.Remove(checkKey);
                 _resolvedCheckRewards.Remove(checkKey);
-                return;
+                return false;
             }
 
             LogCheckCollected(checkKey);
@@ -1589,7 +1639,7 @@ public sealed class SessionCoordinator : IDisposable
         {
             if (!SaveCompletedState())
             {
-                return;
+                return false;
             }
             if (_resolvedCheckRewards.TryGetValue(checkKey, out var item))
             {
@@ -1600,6 +1650,7 @@ public sealed class SessionCoordinator : IDisposable
             }
         }
         _ipc?.Send(GameIpcProtocol.BuildCheckAccepted(reportedCheckKey));
+        return true;
     }
 
     private void HandleNativeSaveRequest(NativeSaveRequest request)
@@ -1627,7 +1678,8 @@ public sealed class SessionCoordinator : IDisposable
         }
         DrainActiveOutbox();
         SyncCompletedFromState(force: true);
-        if (!SaveCompletedState())
+        RetryUnsavedChecks();
+        if (_unsavedChecks.Count > 0 || !SaveCompletedState())
         {
             Reject("Could not persist the current check state before selecting another save.");
             return;

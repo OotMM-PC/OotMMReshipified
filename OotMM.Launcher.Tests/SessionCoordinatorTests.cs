@@ -266,12 +266,14 @@ public sealed class SessionCoordinatorTests
         }
     }
 
-    private static OotMM.Core.Session RewardSession(string directory, ushort sourcePlayer = 1)
+    private static OotMM.Core.Session RewardSession(string directory, ushort sourcePlayer = 1,
+                                                    IReadOnlyList<TrackerPlace>? places = null)
     {
         var seed = new Seed
         {
             Format = Seed.CurrentFormat, GeneratorVersion = Seed.RequiredGeneratorVersion,
             SeedId = "reward-retry",
+            Places = places ?? [],
             Placements =
             [
                 new(new CheckRef(Game.Mm, "MM_REWARD", "Reward", ["MM_REWARD_ALIAS"], null, "npc", null),
@@ -293,6 +295,49 @@ public sealed class SessionCoordinatorTests
 
     private static void Invoke(SessionCoordinator coordinator, string method, params object[] args) =>
         typeof(SessionCoordinator).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(coordinator, args);
+
+    [Fact]
+    public void TheCurrentPlaceFollowsLocationReportsUntilGameplayEnds()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "ootmm-location-" + Guid.NewGuid());
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var session = RewardSession(directory, places:
+            [
+                new TrackerPlace("OOT_GROTTOS:i1", Game.Oot, "Grotto One", [new TrackerPlaceScene(Game.Oot, 62)], 1, null, null),
+                new TrackerPlace("OOT_GROTTOS:i2", Game.Oot, "Grotto Two", [new TrackerPlaceScene(Game.Oot, 62)], 2, null, null),
+                new TrackerPlace("OOT_KOKIRI_FOREST", Game.Oot, "Kokiri Forest", [new TrackerPlaceScene(Game.Oot, 85)], null, null, null),
+            ]);
+            using var coordinator = new SessionCoordinator(session, startingGame: Game.Oot);
+            var changes = 0;
+            coordinator.StateChanged += () => changes++;
+
+            Assert.Null(coordinator.CurrentPlace);
+            Invoke(coordinator, "HandleLocation", new GameLocation(Game.Oot, 85, 0x0EE));
+            Assert.Equal("Kokiri Forest", coordinator.CurrentPlace?.Name);
+            Assert.Equal(1, changes);
+
+            Invoke(coordinator, "HandleLocation", new GameLocation(Game.Oot, 85, 0x0EE, 1));
+            Assert.Equal(1, changes);
+            Assert.Equal(1, coordinator.CurrentLocation?.Room);
+
+            Invoke(coordinator, "HandleLocation", new GameLocation(Game.Oot, 62, 0x05A0, 0, 1));
+            Invoke(coordinator, "HandleLocation", new GameLocation(Game.Oot, 62, 0x05A0, 0, 2));
+            Assert.Equal("Grotto Two", coordinator.CurrentPlace?.Name);
+            Assert.Equal(3, changes);
+
+            Invoke(coordinator, "ClearLocation");
+            Invoke(coordinator, "ClearLocation");
+            Assert.Null(coordinator.CurrentLocation);
+            Assert.Null(coordinator.CurrentPlace);
+            Assert.Equal(4, changes);
+        }
+        finally
+        {
+            Directory.Delete(directory, true);
+        }
+    }
 
     [Fact]
     public void SoloResetDropsTheOtherGamesPurchaseVitals()

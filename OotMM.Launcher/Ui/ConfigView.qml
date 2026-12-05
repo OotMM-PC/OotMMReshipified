@@ -176,17 +176,20 @@ Item {
             }
 
             Flow {
+                id: rules
+                readonly property bool setsRules: !view.vm.showMultiworld || view.vm.hostRelay
                 Layout.fillWidth: true
-                visible: view.vm.showMultiworld
                 spacing: 8
 
                 PixelIcon {
+                    visible: view.vm.showMultiworld
                     name: "MoonsTear"
                     width: 28
                     height: 28
                 }
 
                 Chip {
+                    visible: view.vm.showMultiworld
                     text: (view.vm.hostRelay ? "Hosting on port " + view.vm.relayPort
                                              : "Joining " + (view.vm.multiworldAddress.length > 0 ? view.vm.multiworldAddress : "a relay")) + "  ✎"
                     ToolTip.visible: hovered
@@ -196,6 +199,7 @@ Item {
                 }
 
                 Chip {
+                    visible: view.vm.showMultiworld
                     text: (view.vm.playerName.length > 0 ? view.vm.playerName : "Set player name") + "  ✎"
                     ToolTip.visible: hovered
                     ToolTip.delay: 500
@@ -204,7 +208,7 @@ Item {
                 }
 
                 Chip {
-                    visible: view.vm.hostRelay
+                    visible: view.vm.showMultiworld && view.vm.hostRelay
                     text: "PvP"
                     lit: view.vm.hostPvp
                     ToolTip.visible: hovered
@@ -215,7 +219,7 @@ Item {
 
                 Chip {
                     readonly property var steps: [50, 100, 150, 200, 300]
-                    visible: view.vm.hostRelay && view.vm.hostPvp
+                    visible: view.vm.showMultiworld && view.vm.hostRelay && view.vm.hostPvp
                     text: "PvP damage: " + view.vm.hostPvpDamage + "%"
                     lit: view.vm.hostPvpDamage !== 100
                     ToolTip.visible: hovered
@@ -228,7 +232,7 @@ Item {
                 }
 
                 Chip {
-                    visible: view.vm.hostRelay
+                    visible: view.vm.showMultiworld && view.vm.hostRelay
                     text: "Friendly fire"
                     lit: view.vm.hostFriendlyFire
                     enabled: view.vm.hostPvp
@@ -239,17 +243,53 @@ Item {
                 }
 
                 Chip {
-                    visible: view.vm.hostRelay
-                    text: "Contents filters"
-                    lit: view.vm.hostContentFilters
-                    ToolTip.visible: hovered
+                    id: trackerChip
+                    readonly property var names: ["Off", "Current area", "Area, then game", "Nothing, then area",
+                                                  "Nothing, then game", "Whole game"]
+                    readonly property var choices: ["Off", "Current area only",
+                                                    "Current area; the whole game after that game's Stone of Agony",
+                                                    "Nothing until that game's Stone of Agony, then current area",
+                                                    "Nothing until that game's Stone of Agony, then the whole game",
+                                                    "The whole game from the start"]
+                    visible: rules.setsRules
+                    text: "Tracker: " + names[view.vm.hostTrackerPreset] + "  ✎"
+                    lit: view.vm.hostTrackerPreset !== 2
+                    ToolTip.visible: hovered && !trackerMenu.visible
                     ToolTip.delay: 500
-                    ToolTip.text: "Server rule: players may turn on tracker filters that list the checks holding keys, tokens and other items once they own the Stone of Agony. Turn off for challenge runs."
-                    onClicked: view.vm.hostContentFilters = !view.vm.hostContentFilters
+                    ToolTip.text: (view.vm.showMultiworld ? "Server rule: which" : "Which") + " checks the tracker lists. " + choices[view.vm.hostTrackerPreset] + "."
+                    onClicked: trackerMenu.popup(trackerChip, 0, trackerChip.height)
+
+                    RulePicker {
+                        id: trackerMenu
+                        choices: trackerChip.choices
+                        current: view.vm.hostTrackerPreset
+                        onPicked: index => view.vm.hostTrackerPreset = index
+                    }
                 }
 
                 Chip {
-                    visible: view.vm.hostRelay
+                    id: checkInfoChip
+                    readonly property var names: ["Off", "After the stone", "Always"]
+                    readonly property var choices: ["Off", "Contents filters after that game's Stone of Agony",
+                                                    "Contents filters always"]
+                    visible: rules.setsRules
+                    text: "Check info: " + names[view.vm.hostCheckInfo] + "  ✎"
+                    lit: view.vm.hostCheckInfo !== 1
+                    ToolTip.visible: hovered && !checkInfoMenu.visible
+                    ToolTip.delay: 500
+                    ToolTip.text: (view.vm.showMultiworld ? "Server rule: what" : "What") + " the tracker tells about what checks hold. " + choices[view.vm.hostCheckInfo] + "."
+                    onClicked: checkInfoMenu.popup(checkInfoChip, 0, checkInfoChip.height)
+
+                    RulePicker {
+                        id: checkInfoMenu
+                        choices: checkInfoChip.choices
+                        current: view.vm.hostCheckInfo
+                        onPicked: index => view.vm.hostCheckInfo = index
+                    }
+                }
+
+                Chip {
+                    visible: view.vm.showMultiworld && view.vm.hostRelay
                     text: "Entrance map"
                     lit: view.vm.hostEntranceMap
                     ToolTip.visible: hovered
@@ -259,7 +299,7 @@ Item {
                 }
 
                 Chip {
-                    visible: view.vm.hostRelay
+                    visible: view.vm.showMultiworld && view.vm.hostRelay
                     text: "Hints"
                     lit: view.vm.hostHints
                     ToolTip.visible: hovered
@@ -269,7 +309,7 @@ Item {
                 }
 
                 Chip {
-                    visible: view.vm.hostRelay
+                    visible: view.vm.showMultiworld && view.vm.hostRelay
                     text: ["Death link: Off", "Death link: Team", "Death link: Global"][view.vm.hostDeathLink]
                     lit: view.vm.hostDeathLink !== 0
                     ToolTip.visible: hovered
@@ -281,38 +321,24 @@ Item {
                 }
 
                 Chip {
-                    visible: view.vm.hostRelay
+                    visible: rules.setsRules
                     text: (view.trapsVm ? view.trapsVm.summary : "Traps") + "  ✎"
                     lit: !!(view.trapsVm && !view.trapsVm.isOriginal)
                     ToolTip.visible: hovered
                     ToolTip.delay: 500
-                    ToolTip.text: "Server rule: how hard traps hit every player in the session."
+                    ToolTip.text: view.vm.showMultiworld ? "Server rule: how hard traps hit every player in the session."
+                                                         : "How hard traps hit. The defaults are the original values."
                     onClicked: trapsPopup.open()
                 }
 
                 Text {
-                    visible: !view.vm.hostRelay
+                    visible: view.vm.showMultiworld && !view.vm.hostRelay
                     height: 28
                     verticalAlignment: Text.AlignVCenter
                     text: "Rules are set by the host"
                     color: theme.dim
                     font.family: theme.font
                     font.pixelSize: 12
-                }
-            }
-
-            Flow {
-                Layout.fillWidth: true
-                visible: !view.vm.showMultiworld
-                spacing: 8
-
-                Chip {
-                    text: (view.trapsVm ? view.trapsVm.summary : "Traps") + "  ✎"
-                    lit: !!(view.trapsVm && !view.trapsVm.isOriginal)
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 500
-                    ToolTip.text: "How hard traps hit. The defaults are the original values."
-                    onClicked: trapsPopup.open()
                 }
             }
 
@@ -454,5 +480,6 @@ Item {
     TrapsPopup {
         id: trapsPopup
         traps: view.trapsVm
+        shared: view.vm.showMultiworld
     }
 }

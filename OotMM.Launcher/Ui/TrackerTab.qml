@@ -39,8 +39,21 @@ ColumnLayout {
         }
     }
 
+    readonly property bool tracking: !!(tab.vm && tab.vm.hasView)
+
     Text {
         Layout.fillWidth: true
+        visible: !tab.tracking
+        wrapMode: Text.WordWrap
+        text: tab.vm ? tab.vm.waitingText : ""
+        color: theme.dim
+        font.family: theme.font
+        font.pixelSize: 12
+    }
+
+    Text {
+        Layout.fillWidth: true
+        visible: tab.tracking
         wrapMode: Text.WordWrap
         text: tab.vm ? tab.vm.inLogicText : ""
         color: theme.success
@@ -48,9 +61,36 @@ ColumnLayout {
         font.pixelSize: 12
     }
 
+    Repeater {
+        model: tab.vm && tab.vm.noticeText.length > 0 ? tab.vm.noticeText.split("\n") : []
+
+        delegate: RowLayout {
+            required property var modelData
+            Layout.fillWidth: true
+            spacing: 6
+
+            PixelIcon {
+                Layout.alignment: Qt.AlignTop
+                name: "LensOfTruth"
+                Layout.preferredWidth: 16
+                Layout.preferredHeight: 16
+            }
+
+            Text {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: modelData
+                textFormat: Text.PlainText
+                color: theme.dim
+                font.family: theme.font
+                font.pixelSize: 12
+            }
+        }
+    }
+
     Text {
         Layout.fillWidth: true
-        visible: !!(tab.vm && tab.vm.showStuckNote)
+        visible: tab.tracking && !!(tab.vm && tab.vm.showStuckNote)
         wrapMode: Text.WordWrap
         text: tab.vm ? tab.vm.stuckNote : ""
         color: theme.warning
@@ -60,6 +100,7 @@ ColumnLayout {
 
     Field {
         id: search
+        visible: tab.tracking
         Layout.fillWidth: true
         rightPadding: clear.visible ? clear.width + 12 : 9
         placeholderText: "Search checks (Ctrl+F)"
@@ -98,13 +139,25 @@ ColumnLayout {
 
     RowLayout {
         Layout.fillWidth: true
+        visible: tab.tracking
         spacing: 10
 
         GoldCombo {
             Layout.preferredWidth: 140
-            model: ["Both games", "Ocarina of Time", "Majora's Mask"]
-            currentIndex: tab.vm ? tab.vm.gameFilterIndex : 0
-            onActivated: index => tab.vm.gameFilterIndex = index
+            visible: !!(tab.vm && tab.vm.showViewPicker)
+            model: tab.vm ? tab.vm.viewLabels.split("|") : []
+            currentIndex: tab.vm ? tab.vm.viewIndex : -1
+            onActivated: index => tab.vm.viewIndex = index
+        }
+
+        Text {
+            Layout.preferredWidth: 140
+            visible: !!(tab.vm && !tab.vm.showViewPicker)
+            text: tab.vm ? tab.vm.viewLabel : ""
+            color: theme.text
+            elide: Text.ElideRight
+            font.family: theme.font
+            font.pixelSize: 13
         }
 
         GoldCheck {
@@ -129,19 +182,19 @@ ColumnLayout {
         id: filter
 
         property string game
-        property bool unlocked
         property string labels
-        property string lockedText
+        property string bits
         property int selected
         readonly property var choices: labels.split("|")
+        readonly property var choiceBits: bits.split("|").map(Number)
         signal picked(int mask)
 
         function chosen(index) {
-            return index === 0 ? selected === 0 : (selected & (1 << index)) !== 0
+            return index === 0 ? selected === 0 : (selected & (1 << choiceBits[index])) !== 0
         }
 
         function toggle(index) {
-            picked(index === 0 ? 0 : selected ^ (1 << index))
+            picked(index === 0 ? 0 : selected ^ (1 << choiceBits[index]))
         }
 
         function summary() {
@@ -174,11 +227,9 @@ ColumnLayout {
         GoldCombo {
             id: combo
             Layout.fillWidth: true
-            enabled: filter.unlocked
-            opacity: enabled ? 1 : 0.6
             tint: filter.game === "MM" ? theme.mm : theme.accent
             model: filter.choices
-            displayText: filter.unlocked ? filter.summary() : filter.lockedText
+            displayText: filter.summary()
             onActivated: index => {
                 if (popup.visible)
                     filter.toggle(index)
@@ -226,21 +277,19 @@ ColumnLayout {
     }
 
     ContentFilter {
-        visible: !!(tab.vm && tab.vm.showOotContentFilter)
+        visible: tab.tracking && !!(tab.vm && tab.vm.showOotContentFilter)
         game: "OOT"
-        unlocked: !!(tab.vm && tab.vm.ootContentUnlocked)
         labels: tab.vm ? tab.vm.ootContentLabels : "Any contents"
-        lockedText: tab.vm ? tab.vm.ootContentLockedText : ""
+        bits: tab.vm ? tab.vm.ootContentBits : "0"
         selected: tab.vm ? tab.vm.ootContentFilterMask : 0
         onPicked: mask => tab.vm.ootContentFilterMask = mask
     }
 
     ContentFilter {
-        visible: !!(tab.vm && tab.vm.showMmContentFilter)
+        visible: tab.tracking && !!(tab.vm && tab.vm.showMmContentFilter)
         game: "MM"
-        unlocked: !!(tab.vm && tab.vm.mmContentUnlocked)
         labels: tab.vm ? tab.vm.mmContentLabels : "Any contents"
-        lockedText: tab.vm ? tab.vm.mmContentLockedText : ""
+        bits: tab.vm ? tab.vm.mmContentBits : "0"
         selected: tab.vm ? tab.vm.mmContentFilterMask : 0
         onPicked: mask => tab.vm.mmContentFilterMask = mask
     }
@@ -268,6 +317,7 @@ ColumnLayout {
 
     Rectangle {
         Layout.fillWidth: true
+        visible: tab.tracking
         height: 1
         color: theme.alpha(theme.accent, 0.2)
     }
@@ -295,10 +345,9 @@ ColumnLayout {
 
     Text {
         Layout.fillWidth: true
-        visible: list.count === 0
+        visible: tab.tracking && list.count === 0
         wrapMode: Text.WordWrap
-        text: tab.vm && tab.vm.filterText.length > 0 ? "No checks match \"" + tab.vm.filterText + "\"."
-                                                    : "No checks to show with these filters."
+        text: tab.vm ? tab.vm.emptyListText : ""
         textFormat: Text.PlainText
         color: theme.faint
         font.family: theme.font

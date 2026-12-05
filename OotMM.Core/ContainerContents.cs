@@ -73,32 +73,6 @@ public static partial class ContainerContents
     /// <summary>Whether og counts an item as major, by its own id rather than what the check shows.</summary>
     public static bool IsMajorItem(Game game, string itemId) => Lookup(game, itemId) == ContentClass.Major;
 
-    /// <summary>Whether a game shows what its checks hold, given the seed's rule and the items the player owns.</summary>
-    public static bool IsRevealed(Seed seed, Game game, Func<string, bool> owns)
-    {
-        switch (seed.GetStringSetting("csmc", "always"))
-        {
-            case "never":
-                return false;
-            case "agony":
-                break;
-            default:
-                return true;
-        }
-
-        if (game == Game.Oot)
-        {
-            return owns("OOT_STONE_OF_AGONY") || owns("SHARED_STONE_OF_AGONY");
-        }
-
-        if (seed.GetBoolSetting("sharedStoneAgony"))
-        {
-            return owns("SHARED_STONE_OF_AGONY");
-        }
-
-        return owns(seed.GetBoolSetting("stoneAgonyMm") ? "MM_STONE_OF_AGONY" : "OOT_STONE_OF_AGONY");
-    }
-
     private static ContentClass Lookup(Game game, string itemId)
     {
         var table = Table.Value;

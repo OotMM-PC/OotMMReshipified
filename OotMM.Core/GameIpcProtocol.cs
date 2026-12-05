@@ -13,7 +13,7 @@ public sealed record GameIpcHello(
     string Build);
 
 public sealed record InventoryDebugSet(string ItemId, uint Value);
-public sealed record GameLocation(Game Game, int Scene, uint Entrance);
+public sealed record GameLocation(Game Game, int Scene, uint Entrance, int Room = 0, int Instance = 0);
 public sealed record DebugPresentItem(string ItemId, ushort RecipientPlayer);
 
 public static class GameIpcProtocol
@@ -56,6 +56,7 @@ public static class GameIpcProtocol
         public const string EntranceTaken = "entranceTaken";
         public const string EntranceAccepted = "entranceAccepted";
         public const string Location = "location";
+        public const string LocationCleared = "locationCleared";
     }
 
     public static string BuildWelcome(
@@ -265,7 +266,30 @@ public static class GameIpcProtocol
                 return false;
             }
 
-            location = new GameLocation(game, sceneId, entranceId);
+            location = new GameLocation(game, sceneId, entranceId, ReadInt(root, "room"), ReadInt(root, "instance"));
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Reads a game's report that it left gameplay, for the title screen or file select.</summary>
+    public static bool TryParseLocationCleared(string json, out Game game)
+    {
+        game = Game.Oot;
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || ReadString(root, "type") != MessageType.LocationCleared
+                || GameInfo.TryFromSeedTag(ReadString(root, "game")) is not { } cleared)
+            {
+                return false;
+            }
+
+            game = cleared;
             return true;
         }
         catch (JsonException)

@@ -25,6 +25,72 @@ public static class DeathLinkModes
     };
 }
 
+public enum TrackerPreset
+{
+    Off,
+    Area,
+    AreaThenGame,
+    NoneThenArea,
+    NoneThenGame,
+    All,
+}
+
+public static class TrackerPresets
+{
+    public static string Tag(TrackerPreset preset) => preset switch
+    {
+        TrackerPreset.Off => "off",
+        TrackerPreset.Area => "area",
+        TrackerPreset.NoneThenArea => "noneThenArea",
+        TrackerPreset.NoneThenGame => "noneThenGame",
+        TrackerPreset.All => "all",
+        _ => "areaThenGame",
+    };
+
+    public static TrackerPreset? Parse(string value) => value.Trim().ToLowerInvariant() switch
+    {
+        "off" => TrackerPreset.Off,
+        "area" => TrackerPreset.Area,
+        "areathengame" => TrackerPreset.AreaThenGame,
+        "nonethenarea" => TrackerPreset.NoneThenArea,
+        "nonethengame" => TrackerPreset.NoneThenGame,
+        "all" => TrackerPreset.All,
+        _ => null,
+    };
+
+    public static TrackerPreset FromMetaLine(string metaLine) =>
+        Parse(RelayProtocol.ExtractStringField(metaLine, "trackerPreset")) ?? TrackerPreset.AreaThenGame;
+}
+
+public enum CheckInfo
+{
+    Off,
+    Stone,
+    Always,
+}
+
+public static class CheckInfos
+{
+    public static string Tag(CheckInfo info) => info switch
+    {
+        CheckInfo.Off => "off",
+        CheckInfo.Always => "always",
+        _ => "stone",
+    };
+
+    public static CheckInfo? Parse(string value) => value.Trim().ToLowerInvariant() switch
+    {
+        "off" => CheckInfo.Off,
+        "stone" => CheckInfo.Stone,
+        "always" => CheckInfo.Always,
+        _ => null,
+    };
+
+    public static CheckInfo FromMetaLine(string metaLine) =>
+        Parse(RelayProtocol.ExtractStringField(metaLine, "checkInfo"))
+        ?? (metaLine.Contains("\"contentFilters\":false") ? CheckInfo.Off : CheckInfo.Stone);
+}
+
 public sealed class RelayRules
 {
     public const int DefaultPvpDamagePercent = 100;
@@ -37,7 +103,8 @@ public sealed class RelayRules
     public int TimerMinPercent { get; set; }
     public int TimerMaxPercent { get; set; } = 250;
     public bool AllowManifestBootstrap { get; set; } = true;
-    public bool ContentFilters { get; set; } = true;
+    public TrackerPreset Tracker { get; set; } = TrackerPreset.AreaThenGame;
+    public CheckInfo CheckInfo { get; set; } = CheckInfo.Stone;
     public bool EntranceMap { get; set; } = true;
     public bool Hints { get; set; } = true;
     public TrapTuning Traps { get; set; } = new();

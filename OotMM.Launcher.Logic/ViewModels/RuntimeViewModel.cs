@@ -1,4 +1,5 @@
 using OotMM.Core;
+using OotMM.Core.Relay;
 using OotMM.Launcher.Models;
 using OotMM.Launcher.Session;
 
@@ -17,6 +18,7 @@ public sealed class RuntimeViewModel : ViewModelBase
     private bool _showSidebar;
     private int _selectedTabIndex;
     private bool _showMapTab;
+    private bool _showTrackerTab = true;
     private LogicSolver.Input _logicInput = new();
     private readonly HashSet<string> _logicEvents = [];
     private bool _isRunning;
@@ -64,14 +66,11 @@ public sealed class RuntimeViewModel : ViewModelBase
             SteadyDeityBeamsChanged = ApplySteadyDeityBeams,
             StopTransformSlide = settings.StopTransformSlide,
             StopTransformSlideChanged = ApplyStopTransformSlide,
-            ContentFilters = settings.ContentFilters,
-            ContentFiltersChanged = ApplyContentFilters,
             EntranceMap = settings.EntranceMap,
             EntranceMapChanged = ApplyEntranceMap,
             HintButton = settings.HintButton,
             HintButtonChanged = ApplyHintButton,
         };
-        Tracker.ContentFiltersEnabled = settings.ContentFilters;
         Tracker.ShowHints = settings.HintButton;
         Progress = new ProgressTabViewModel();
         Map = new MapTabViewModel();
@@ -156,6 +155,7 @@ public sealed class RuntimeViewModel : ViewModelBase
                 Content = ContainerContents.Classify(coordinator.Session.Seed, placement),
                 Required = placement.Required == true,
                 HasHint = vm.Tracker.HintSource is not null && solver.HasHint(check.Name),
+                Places = check.Places,
             };
             if (vm._checkRows.TryAdd(Identity.CheckKey(check.Game, check.Id), row))
             {
@@ -173,8 +173,7 @@ public sealed class RuntimeViewModel : ViewModelBase
         vm.RefreshFromCoordinator();
         vm.RecomputeLogic();
         vm.RebuildProgress();
-        vm.UpdateContentAccess();
-        vm.UpdateContentFilterRule();
+        vm.UpdateTrackerScope();
         vm.UpdateEntranceMapRule();
         vm.UpdateHintsRule();
         vm.Tracker.NotifyCheckStatesChanged();
@@ -297,7 +296,12 @@ public sealed class RuntimeViewModel : ViewModelBase
         set
         {
             var index = Math.Clamp(value, 0, _tabs.Length - 1);
-            if (Set(ref _selectedTabIndex, _tabs[index] == Map && !_showMapTab ? 0 : index))
+            if ((_tabs[index] == Map && !_showMapTab) || (_tabs[index] == Tracker && !_showTrackerTab))
+            {
+                index = FirstShownTab;
+            }
+
+            if (Set(ref _selectedTabIndex, index))
             {
                 Raise(nameof(CurrentTab));
             }
@@ -312,12 +316,29 @@ public sealed class RuntimeViewModel : ViewModelBase
         {
             if (Set(ref _showMapTab, value) && !value && CurrentTab == Map)
             {
-                SelectedTabIndex = 0;
+                SelectedTabIndex = FirstShownTab;
             }
         }
     }
 
     public int MapTabIndex => Array.IndexOf(_tabs, Map);
+
+    /// <summary>False while the session's tracker rule is off.</summary>
+    public bool ShowTrackerTab
+    {
+        get => _showTrackerTab;
+        private set
+        {
+            if (Set(ref _showTrackerTab, value) && !value && CurrentTab == Tracker)
+            {
+                SelectedTabIndex = FirstShownTab;
+            }
+        }
+    }
+
+    public int TrackerTabIndex => Array.IndexOf(_tabs, Tracker);
+
+    private int FirstShownTab => _showTrackerTab ? TrackerTabIndex : Array.IndexOf(_tabs, Log);
 
     public ViewModelBase CurrentTab => _tabs[_selectedTabIndex];
 
@@ -337,7 +358,6 @@ public sealed class RuntimeViewModel : ViewModelBase
         ActiveGame = _coordinator.ActiveGame;
         IsRunning = _coordinator.IsRunning;
         UpdateMultiworldStatus();
-        UpdateContentFilterRule();
         UpdateEntranceMapRule();
         UpdateHintsRule();
         if (_coordinator.EntranceRevision != _seenEntranceRevision || _coordinator.MapPosition != _seenMapPosition)
@@ -364,11 +384,11 @@ public sealed class RuntimeViewModel : ViewModelBase
             changed = true;
         }
 
+        UpdateTrackerScope();
         if (changed)
         {
             RecomputeLogic();
             RebuildProgress();
-            UpdateContentAccess();
             Tracker.NotifyCheckStatesChanged();
         }
         else if (_coordinator.EndgameBosses.Count != _seenEndgameBosses)
@@ -441,22 +461,6 @@ public sealed class RuntimeViewModel : ViewModelBase
         {
             _coordinator.StopTransformSlide = stop;
         }
-    }
-
-    private void ApplyContentFilters(bool filters)
-    {
-        _settings.ContentFilters = filters;
-        _settings.Save();
-        UpdateContentFilterRule();
-    }
-
-    private void UpdateContentFilterRule()
-    {
-        Options.ContentFiltersAvailable =
-            _coordinator?.Session.Seed.GetStringSetting("csmc", "always") != "never";
-        Options.ContentFiltersNote = HostRuleNote(_coordinator?.Multiworld?.ContentFilters);
-        Tracker.ContentFiltersEnabled = _settings.ContentFilters && Options.ContentFiltersAvailable
-                                        && Options.ContentFiltersAllowed;
     }
 
     private void ApplyEntranceMap(bool map)
@@ -584,7 +588,7 @@ public sealed class RuntimeViewModel : ViewModelBase
         return counts;
     }
 
-    private void UpdateContentAccess()
+    private void UpdateTrackerScope()
     {
         if (_coordinator is null)
         {
@@ -592,12 +596,50 @@ public sealed class RuntimeViewModel : ViewModelBase
         }
 
         var seed = _coordinator.Session.Seed;
+        var sync = _coordinator.Multiworld;
+        var preset = sync is null ? _settings.HostTrackerPreset : sync.TrackerPreset;
+        var info = sync is null ? _settings.HostCheckInfo : sync.CheckInfo;
+        ShowTrackerTab = preset != TrackerPreset.Off;
+        if (preset is not { } tracker || info is not { } checkInfo)
+        {
+            Tracker.SetScope(TrackerScope.Empty with { Notes = "The tracker opens once the server's rules arrive." });
+            return;
+        }
+
         var counts = OwnedItemCounts();
         bool Owns(string itemId) => counts.GetValueOrDefault(itemId) > 0;
-        Tracker.SetContentAccess(
-            ContainerContents.IsRevealed(seed, Game.Oot, Owns),
-            ContainerContents.IsRevealed(seed, Game.Mm, Owns),
-            seed.GetBoolSetting("stoneAgonyMm") && !seed.GetBoolSetting("sharedStoneAgony"));
+        var stones = new Dictionary<Game, bool>
+        {
+            [Game.Oot] = StoneOfAgony.Owned(seed, Game.Oot, Owns),
+            [Game.Mm] = StoneOfAgony.Owned(seed, Game.Mm, Owns),
+        };
+        var oot = TrackerRules.Level(tracker, stones[Game.Oot], seed.HasPlaces);
+        var mm = TrackerRules.Level(tracker, stones[Game.Mm], seed.HasPlaces);
+        var location = _coordinator.CurrentLocation;
+        var place = _coordinator.CurrentPlace;
+        var csmcNever = seed.GetStringSetting("csmc", "always") == "never";
+        var notes = (location is { } here ? new[] { here.Game } : new[] { Game.Oot, Game.Mm })
+            .Select(game => TrackerRules.UnlockLine(tracker, stones[game], StoneOfAgony.Name(seed, game), game,
+                                                    seed.HasPlaces))
+            .Where(line => line.Length > 0)
+            .ToList();
+        var (without, with) = TrackerRules.Steps(tracker);
+        if (!seed.HasPlaces && (without == TrackerLevel.Area || with == TrackerLevel.Area))
+        {
+            notes.Add(TrackerRules.TooOldSeedNote);
+        }
+
+        Tracker.SetScope(new TrackerScope(
+            oot,
+            mm,
+            location?.Game,
+            place?.Id,
+            place?.Name ?? "this area",
+            TrackerRules.ContentsUsable(checkInfo, stones[Game.Oot], csmcNever),
+            TrackerRules.ContentsUsable(checkInfo, stones[Game.Mm], csmcNever),
+            string.Join("\n", notes),
+            location is null && (oot == TrackerLevel.Area || mm == TrackerLevel.Area),
+            seed.HasPlaces));
     }
 
     private void RecomputeLogic()

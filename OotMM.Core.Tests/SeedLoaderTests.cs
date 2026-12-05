@@ -54,6 +54,43 @@ public class SeedLoaderTests
     }
 
     [Fact]
+    public void Places_LoadWithTheirKeysAndEachCheckKnowsItsPlacesAndRegion()
+    {
+        var old = SeedLoader.LoadFromJson(ValidJson());
+        Assert.False(old.HasPlaces);
+        Assert.All(old.Placements, p => Assert.Empty(p.Check.Places));
+
+        var seed = SeedLoader.LoadFromJson(MutateValid(root =>
+        {
+            root["places"] = JsonNode.Parse("""
+                [
+                  {"id":"dungeon:DT","game":"oot","name":"Deku Tree","scenes":[{"game":"oot","scene":0},{"game":"oot","scene":17}]},
+                  {"id":"OOT_GROTTOS:i6","game":"oot","name":"Storms Grotto","scenes":[{"game":"oot","scene":62}],"instance":6},
+                  {"id":"OOT_BAZAAR:e1324","game":"oot","name":"Market Bazaar","scenes":[{"game":"oot","scene":44}],"entrance":1324}
+                ]
+                """);
+            root["placements"]![0]!["checkPlaces"] = new JsonArray("dungeon:DT");
+            root["placements"]![0]!["checkRegion"] = "Deku Tree";
+        }));
+
+        Assert.True(seed.HasPlaces);
+        Assert.Equal(["dungeon:DT", "OOT_GROTTOS:i6", "OOT_BAZAAR:e1324"], seed.Places.Select(p => p.Id));
+        var tree = seed.Places[0];
+        Assert.Equal([new TrackerPlaceScene(Game.Oot, 0), new TrackerPlaceScene(Game.Oot, 17)], tree.Scenes);
+        Assert.False(tree.IsKeyed);
+        Assert.Equal(6u, seed.Places[1].Instance);
+        Assert.Equal(1324u, seed.Places[2].Entrance);
+        Assert.True(seed.Places[2].IsKeyed);
+        Assert.Equal(["dungeon:DT"], seed.Placements[0].Check.Places);
+        Assert.Equal("Deku Tree", seed.Placements[0].Check.Region);
+        Assert.Empty(seed.Placements[1].Check.Places);
+        Assert.Equal("Deku Tree", seed.PlaceAt(new GameLocation(Game.Oot, 17, 0))?.Name);
+
+        Assert.Throws<SeedLoadException>(() => SeedLoader.LoadFromJson(MutateValid(root =>
+            root["places"] = JsonNode.Parse("""[{"id":"x","game":"oot","name":"X"}]"""))));
+    }
+
+    [Fact]
     public void ValidSeed_ParsesIdentityAndScalars()
     {
         var seed = SeedLoader.LoadFromJson(ValidJson());

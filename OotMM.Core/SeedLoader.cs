@@ -92,6 +92,7 @@ public static class SeedLoader
                 WorldFlags = ParseWorldFlags(root),
                 PreCompletedDungeons = ParseStringArray(root, "preCompletedDungeons"),
                 Placements = ParsePlacements(root, playerId),
+                Places = ParsePlaces(root),
                 Entrances = ParseEntrances(root),
                 StartingItems = ParseStartingItems(root),
             };
@@ -346,7 +347,11 @@ public static class SeedLoader
                 ParseStringArray(entry, "checkAliases"),
                 OptionalU32(entry, "checkScene"),
                 OptionalString(entry, "checkType", ""),
-                OptionalU32(entry, "checkFlag"));
+                OptionalU32(entry, "checkFlag"))
+            {
+                Places = ParseStringArray(entry, "checkPlaces"),
+                Region = OptionalString(entry, "checkRegion", ""),
+            };
 
             var cloak = entry.TryGetProperty("cloakItemId", out _)
                 ? ParseItemRef(entry, "cloakItemGame", "cloakItemId", "cloakItemName")
@@ -368,6 +373,53 @@ public static class SeedLoader
         }
 
         return placements;
+    }
+
+    private static List<TrackerPlace> ParsePlaces(JsonElement root)
+    {
+        var places = new List<TrackerPlace>();
+        if (!root.TryGetProperty("places", out var array))
+        {
+            return places;
+        }
+
+        if (array.ValueKind != JsonValueKind.Array)
+        {
+            throw new SeedLoadException("Seed places must be an array");
+        }
+
+        foreach (var entry in array.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object || !entry.TryGetProperty("scenes", out var scenes)
+                || scenes.ValueKind != JsonValueKind.Array)
+            {
+                throw new SeedLoadException("Seed place entries must be objects with a scenes array");
+            }
+
+            var sceneRefs = new List<TrackerPlaceScene>();
+            foreach (var scene in scenes.EnumerateArray())
+            {
+                if (scene.ValueKind != JsonValueKind.Object)
+                {
+                    throw new SeedLoadException("Seed place scenes must be objects");
+                }
+
+                sceneRefs.Add(new TrackerPlaceScene(RequiredGame(scene, "game"),
+                                                    OptionalU32(scene, "scene")
+                                                    ?? throw new SeedLoadException("Seed place scenes need a scene")));
+            }
+
+            places.Add(new TrackerPlace(
+                RequiredString(entry, "id"),
+                RequiredGame(entry, "game"),
+                RequiredString(entry, "name"),
+                sceneRefs,
+                OptionalU32(entry, "instance"),
+                OptionalU32(entry, "room"),
+                OptionalU32(entry, "entrance")));
+        }
+
+        return places;
     }
 
     private static List<EntranceMapping> ParseEntrances(JsonElement root)

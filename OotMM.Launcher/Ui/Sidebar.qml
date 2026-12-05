@@ -224,7 +224,8 @@ Item {
                         required property var modelData
                         required property int index
                         readonly property bool active: side.vm && side.vm.selectedTabIndex === index
-                        visible: !side.vm || index !== side.vm.mapTabIndex || side.vm.showMapTab
+                        visible: !side.vm || (index !== side.vm.mapTabIndex || side.vm.showMapTab)
+                                 && (index !== side.vm.trackerTabIndex || side.vm.showTrackerTab)
                         Layout.fillWidth: true
                         implicitHeight: 54
                         hoverEnabled: true

@@ -276,6 +276,11 @@ public sealed class SessionCoordinator : IDisposable
 
     public MapPosition? MapPosition => _entranceMap?.Position;
 
+    /// <summary>Where the running game last said the player is; null while no gameplay is running.</summary>
+    public GameLocation? CurrentLocation { get; private set; }
+
+    public TrackerPlace? CurrentPlace => CurrentLocation is { } location ? _session.Seed.PlaceAt(location) : null;
+
     public int EntranceRevision { get; private set; }
 
     public event Action? StateChanged;
@@ -510,6 +515,7 @@ public sealed class SessionCoordinator : IDisposable
             bootEntrance ??= recovered.ToNativeId;
             ootAge ??= recovered.OotAge;
         }
+        ClearLocation();
         _startupCancellation?.Cancel();
         var startup = new CancellationTokenSource();
         _startupCancellation = startup;
@@ -1115,6 +1121,11 @@ public sealed class SessionCoordinator : IDisposable
                         HandleLocation(location);
                         break;
                     }
+                    if (GameIpcProtocol.TryParseLocationCleared(ipcEvent.Message, out _))
+                    {
+                        ClearLocation();
+                        break;
+                    }
                     if (GameIpcProtocol.TryParseCheckCollected(
                             ipcEvent.Message, out var checkKey, out var presentationRequested, out _))
                     {
@@ -1136,6 +1147,7 @@ public sealed class SessionCoordinator : IDisposable
                     }
                     break;
                 case GameIpcEventType.Disconnected:
+                    ClearLocation();
                     if (_process?.Running == true)
                     {
                         LogEvent($"{GameInfo.Title(ActiveGame)} lost its launcher connection.");
@@ -1174,7 +1186,28 @@ public sealed class SessionCoordinator : IDisposable
 
     private void HandleLocation(GameLocation location)
     {
-        _entranceMap?.Arrive(location.Game, location.Scene, location.Entrance);
+        var previous = CurrentLocation;
+        CurrentLocation = location;
+        if (previous is null || previous.Game != location.Game || previous.Scene != location.Scene
+            || previous.Entrance != location.Entrance)
+        {
+            _entranceMap?.Arrive(location.Game, location.Scene, location.Entrance);
+            StateChanged?.Invoke();
+        }
+        else if (_session.Seed.PlaceAt(previous) != _session.Seed.PlaceAt(location))
+        {
+            StateChanged?.Invoke();
+        }
+    }
+
+    private void ClearLocation()
+    {
+        if (CurrentLocation is null)
+        {
+            return;
+        }
+
+        CurrentLocation = null;
         StateChanged?.Invoke();
     }
 

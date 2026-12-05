@@ -390,4 +390,22 @@ public class GameIpcProtocolTests
         Assert.False(GameIpcProtocol.TryParseLocation("""{"type":"location","game":"oot","scene":81}""", out _));
         Assert.False(GameIpcProtocol.TryParseLocation("""{"type":"heartbeat"}""", out _));
     }
+
+    [Fact]
+    public void Location_CarriesTheRoomAndInstance()
+    {
+        Assert.True(GameIpcProtocol.TryParseLocation(
+            """{"type":"location","game":"mm","scene":7,"entrance":5120,"room":4,"instance":3}""", out var location));
+
+        Assert.Equal(new GameLocation(Game.Mm, 7, 5120, 4, 3), location);
+    }
+
+    [Fact]
+    public void LocationCleared_NamesTheGameThatLeftGameplay()
+    {
+        Assert.True(GameIpcProtocol.TryParseLocationCleared("""{"type":"locationCleared","game":"mm"}""", out var game));
+        Assert.Equal(Game.Mm, game);
+        Assert.False(GameIpcProtocol.TryParseLocationCleared("""{"type":"locationCleared","game":"x"}""", out _));
+        Assert.False(GameIpcProtocol.TryParseLocationCleared("""{"type":"location","game":"oot"}""", out _));
+    }
 }

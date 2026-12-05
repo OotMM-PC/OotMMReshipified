@@ -9,9 +9,15 @@ public sealed class TrackerContentFilterTests
                                          bool collected = false, bool inLogic = true) =>
         new(tag, id, "item", id) { InLogic = inLogic, Content = content, Required = required, Collected = collected };
 
-    private static TrackerTabViewModel Tracker(bool withRequiredData = false)
+    internal static TrackerScope WholeGames(bool ootContents = true, bool mmContents = true) =>
+        TrackerScope.Empty with
+        {
+            Oot = TrackerLevel.Game, Mm = TrackerLevel.Game, OotContents = ootContents, MmContents = mmContents,
+        };
+
+    private static TrackerTabViewModel Tracker(bool withRequiredData = false, TrackerScope? scope = null)
     {
-        var tracker = new TrackerTabViewModel { HideCollected = false, ContentFiltersEnabled = true };
+        var tracker = new TrackerTabViewModel { HideCollected = false };
         tracker.SetChecks(
         [
             Row("OOT", "oot-major", ContentClass.Major, required: true),
@@ -22,85 +28,66 @@ public sealed class TrackerContentFilterTests
             Row("MM", "mm-major-done", ContentClass.Major, collected: true),
             Row("MM", "mm-major-far", ContentClass.Major, inLogic: false),
         ], withRequiredData);
+        tracker.SetScope(scope ?? WholeGames());
         return tracker;
     }
 
-    private static int IndexOf(TrackerTabViewModel tracker, string label) =>
-        Array.FindIndex(tracker.OotContentLabels.Split('|'), entry => entry == label || entry.StartsWith(label + " ("));
+    private static void Show(TrackerTabViewModel tracker, TrackerView view) =>
+        tracker.ViewIndex = Array.IndexOf(tracker.ViewLabels.Split('|'), TrackerRules.ViewLabel(view));
 
-    private static int Bit(TrackerTabViewModel tracker, string label) => 1 << IndexOf(tracker, label);
+    private static int Bit(string labels, string bits, string label)
+    {
+        var index = Array.FindIndex(labels.Split('|'), entry => entry == label || entry.StartsWith(label + " ("));
+        return index < 0 ? 0 : 1 << int.Parse(bits.Split('|')[index]);
+    }
+
+    private static int OotBit(TrackerTabViewModel tracker, string label) =>
+        Bit(tracker.OotContentLabels, tracker.OotContentBits, label);
+
+    private static int MmBit(TrackerTabViewModel tracker, string label) =>
+        Bit(tracker.MmContentLabels, tracker.MmContentBits, label);
 
     private static IEnumerable<string> Visible(TrackerTabViewModel tracker) =>
         tracker.VisibleChecks.Select(c => c.CheckId);
 
     [Fact]
-    public void EachGameStaysLockedUntilItRevealsItsContents()
+    public void ContentsStayClosedUntilTheScopeAllowsThem()
     {
-        var tracker = Tracker();
+        var tracker = Tracker(scope: WholeGames(ootContents: false, mmContents: false));
+        Show(tracker, TrackerView.Both);
+        var majors = 1 << 2;
 
-        tracker.OotContentFilterMask = Bit(tracker, "Major items");
-        tracker.MmContentFilterMask = Bit(tracker, "Major items");
-
-        Assert.False(tracker.OotContentUnlocked);
-        Assert.False(tracker.MmContentUnlocked);
-        Assert.Equal(0, tracker.OotContentFilterMask);
-        Assert.Equal(0, tracker.MmContentFilterMask);
-        Assert.Equal(6, tracker.VisibleChecks.Count);
-    }
-
-    [Fact]
-    public void FiltersStayHiddenUntilThePlayerTurnsThemOn()
-    {
-        var tracker = new TrackerTabViewModel();
-        tracker.SetContentAccess(oot: true, mm: true, separateStones: true);
+        tracker.OotContentFilterMask = majors;
+        tracker.MmContentFilterMask = majors;
 
         Assert.False(tracker.ShowOotContentFilter);
         Assert.False(tracker.ShowMmContentFilter);
-        tracker.OotContentFilterMask = 1 << 2;
         Assert.Equal(0, tracker.OotContentFilterMask);
-
-        tracker.ContentFiltersEnabled = true;
-        Assert.True(tracker.ShowOotContentFilter);
-        Assert.True(tracker.ShowMmContentFilter);
-    }
-
-    [Fact]
-    public void TurningFiltersOffClearsThem()
-    {
-        var tracker = Tracker();
-        tracker.SetContentAccess(oot: true, mm: true, separateStones: true);
-        tracker.MmContentFilterMask = Bit(tracker, "Skulltula tokens");
-
-        tracker.ContentFiltersEnabled = false;
-
         Assert.Equal(0, tracker.MmContentFilterMask);
         Assert.Equal(6, tracker.VisibleChecks.Count);
-        Assert.DoesNotContain("(", tracker.MmContentLabels);
     }
 
     [Fact]
-    public void ChoicesCountWhatTheListWouldShowOnlyForUnlockedGames()
+    public void ChoicesDropEmptyKindsButKeepTheOnesSelected()
     {
         var tracker = Tracker();
-        tracker.SetContentAccess(oot: false, mm: true, separateStones: true);
+        Show(tracker, TrackerView.Both);
 
-        Assert.Equal("Any contents|Major items|Small keys|Boss keys|Skulltula tokens|Stray fairies|Hearts|Souls|Maps and compasses",
-                     tracker.OotContentLabels);
-        Assert.Contains("Major items (2)", tracker.MmContentLabels.Split('|'));
-        Assert.Contains("Skulltula tokens (1)", tracker.MmContentLabels.Split('|'));
-        Assert.Contains("Small keys (0)", tracker.MmContentLabels.Split('|'));
+        Assert.Equal("Any contents|Major items (2)|Skulltula tokens (1)", tracker.MmContentLabels);
+        tracker.MmContentFilterMask = MmBit(tracker, "Skulltula tokens");
 
         tracker.VisibleChecks.First(c => c.CheckId == "mm-token").Collected = true;
-        tracker.NotifyCheckStatesChanged();
+        tracker.HideCollected = true;
 
-        Assert.Contains("Skulltula tokens (1)", tracker.MmContentLabels.Split('|'));
+        Assert.Equal("Any contents|Major items (1)|Skulltula tokens (0)", tracker.MmContentLabels);
+        Assert.Equal(MmBit(tracker, "Skulltula tokens"), tracker.MmContentFilterMask);
     }
 
     [Fact]
     public void CountsFollowTheOtherFilters()
     {
         var tracker = Tracker();
-        tracker.SetContentAccess(oot: true, mm: true, separateStones: true);
+        Show(tracker, TrackerView.Both);
         Assert.Contains("Major items (2)", tracker.MmContentLabels.Split('|'));
 
         tracker.OnlyInLogic = false;
@@ -113,7 +100,7 @@ public sealed class TrackerContentFilterTests
         Assert.Contains("Major items (1)", tracker.MmContentLabels.Split('|'));
 
         tracker.FilterText = "token";
-        Assert.Contains("Major items (0)", tracker.MmContentLabels.Split('|'));
+        Assert.DoesNotContain(tracker.MmContentLabels.Split('|'), label => label.StartsWith("Major items"));
         Assert.Contains("Skulltula tokens (1)", tracker.MmContentLabels.Split('|'));
     }
 
@@ -121,12 +108,12 @@ public sealed class TrackerContentFilterTests
     public void EachGameFollowsItsOwnFilter()
     {
         var tracker = Tracker();
-        tracker.SetContentAccess(oot: true, mm: true, separateStones: true);
+        Show(tracker, TrackerView.Both);
 
-        tracker.MmContentFilterMask = Bit(tracker, "Skulltula tokens");
+        tracker.MmContentFilterMask = MmBit(tracker, "Skulltula tokens");
         Assert.Equal(["oot-major", "oot-key", "oot-junk", "mm-token"], Visible(tracker));
 
-        tracker.OotContentFilterMask = Bit(tracker, "Small keys");
+        tracker.OotContentFilterMask = OotBit(tracker, "Small keys");
         Assert.Equal(["oot-key", "mm-token"], Visible(tracker));
     }
 
@@ -134,10 +121,9 @@ public sealed class TrackerContentFilterTests
     public void SeveralChoicesShowTheirUnion()
     {
         var tracker = Tracker();
-        tracker.SetContentAccess(oot: true, mm: true, separateStones: true);
-        tracker.GameFilterIndex = 1;
+        Show(tracker, TrackerView.Oot);
 
-        tracker.OotContentFilterMask = Bit(tracker, "Major items") | Bit(tracker, "Small keys");
+        tracker.OotContentFilterMask = OotBit(tracker, "Major items") | OotBit(tracker, "Small keys");
 
         Assert.Equal(["oot-major", "oot-key"], Visible(tracker));
     }
@@ -146,46 +132,53 @@ public sealed class TrackerContentFilterTests
     public void WayOfTheHeroJoinsTheUnionAndStrayBitsAreDropped()
     {
         var tracker = Tracker(withRequiredData: true);
-        tracker.SetContentAccess(oot: true, mm: true, separateStones: true);
-        tracker.GameFilterIndex = 1;
+        Show(tracker, TrackerView.Oot);
 
-        tracker.OotContentFilterMask = 1 | Bit(tracker, "Way of the Hero") | Bit(tracker, "Small keys") | (1 << 20);
+        tracker.OotContentFilterMask =
+            1 | OotBit(tracker, "Way of the Hero") | OotBit(tracker, "Small keys") | (1 << 20);
 
-        Assert.Equal(Bit(tracker, "Way of the Hero") | Bit(tracker, "Small keys"), tracker.OotContentFilterMask);
+        Assert.Equal(OotBit(tracker, "Way of the Hero") | OotBit(tracker, "Small keys"), tracker.OotContentFilterMask);
         Assert.Equal(["oot-major", "oot-key"], Visible(tracker));
     }
 
     [Fact]
-    public void OneStoneUnlocksOnlyItsOwnGame()
+    public void WayOfTheHeroIsOfferedOnlyWhenTheSeedCarriesItEvenWithNothingLeft()
     {
-        var tracker = Tracker();
-        tracker.SetContentAccess(oot: false, mm: true, separateStones: true);
+        Assert.Equal(0, OotBit(Tracker(), "Way of the Hero"));
 
-        tracker.OotContentFilterMask = Bit(tracker, "Major items");
-        tracker.MmContentFilterMask = Bit(tracker, "Major items");
+        var tracker = Tracker(withRequiredData: true);
+        Show(tracker, TrackerView.Mm);
+        Assert.Contains("Way of the Hero (0)", tracker.MmContentLabels.Split('|'));
 
-        Assert.Equal(0, tracker.OotContentFilterMask);
-        Assert.Equal(["oot-major", "oot-key", "oot-junk", "mm-major", "mm-major-done"], Visible(tracker));
-        Assert.Equal("Locked: find the OoT Stone of Agony", tracker.OotContentLockedText);
+        Show(tracker, TrackerView.Oot);
+        tracker.OotContentFilterMask = OotBit(tracker, "Way of the Hero");
+        Assert.Equal(["oot-major"], Visible(tracker));
     }
 
     [Fact]
-    public void LockedTextFollowsTheSeedsStoneRules()
+    public void OneGamesContentsDoNotOpenTheOther()
     {
-        var tracker = Tracker();
+        var tracker = Tracker(scope: WholeGames(ootContents: false));
+        Show(tracker, TrackerView.Both);
 
-        tracker.SetContentAccess(oot: false, mm: false, separateStones: false);
-        Assert.Equal("Locked: find the Stone of Agony", tracker.MmContentLockedText);
+        tracker.OotContentFilterMask = 1 << 2;
+        tracker.MmContentFilterMask = MmBit(tracker, "Major items");
+
+        Assert.False(tracker.ShowOotContentFilter);
+        Assert.True(tracker.ShowMmContentFilter);
+        Assert.Equal(0, tracker.OotContentFilterMask);
+        Assert.Equal(["oot-major", "oot-key", "oot-junk", "mm-major", "mm-major-done"], Visible(tracker));
     }
 
     [Fact]
     public void AFilterOnlyShowsForTheGamesBeingListed()
     {
         var tracker = Tracker();
+        Show(tracker, TrackerView.Both);
         Assert.True(tracker.ShowOotContentFilter);
         Assert.True(tracker.ShowMmContentFilter);
 
-        tracker.GameFilterIndex = 2;
+        Show(tracker, TrackerView.Mm);
 
         Assert.False(tracker.ShowOotContentFilter);
         Assert.True(tracker.ShowMmContentFilter);
@@ -196,37 +189,23 @@ public sealed class TrackerContentFilterTests
     {
         var tracker = Tracker();
         tracker.HideCollected = true;
-        tracker.SetContentAccess(oot: true, mm: true, separateStones: true);
-        tracker.GameFilterIndex = 2;
+        Show(tracker, TrackerView.Mm);
 
-        tracker.MmContentFilterMask = Bit(tracker, "Major items");
+        tracker.MmContentFilterMask = MmBit(tracker, "Major items");
 
         Assert.Equal(["mm-major"], Visible(tracker));
         Assert.Equal(2, tracker.HiddenMatches);
     }
 
     [Fact]
-    public void WayOfTheHeroIsOfferedOnlyWhenTheSeedCarriesIt()
-    {
-        Assert.Equal(-1, IndexOf(Tracker(), "Way of the Hero"));
-
-        var tracker = Tracker(withRequiredData: true);
-        tracker.SetContentAccess(oot: true, mm: true, separateStones: true);
-        tracker.GameFilterIndex = 1;
-        tracker.OotContentFilterMask = Bit(tracker, "Way of the Hero");
-
-        Assert.Equal(["oot-major"], Visible(tracker));
-    }
-
-    [Fact]
     public void LosingAccessClearsThatGamesFilter()
     {
         var tracker = Tracker();
-        tracker.SetContentAccess(oot: true, mm: true, separateStones: true);
-        tracker.OotContentFilterMask = Bit(tracker, "Small keys");
-        tracker.MmContentFilterMask = Bit(tracker, "Skulltula tokens");
+        Show(tracker, TrackerView.Both);
+        tracker.OotContentFilterMask = OotBit(tracker, "Small keys");
+        tracker.MmContentFilterMask = MmBit(tracker, "Skulltula tokens");
 
-        tracker.SetContentAccess(oot: false, mm: true, separateStones: true);
+        tracker.SetScope(WholeGames(ootContents: false));
 
         Assert.Equal(0, tracker.OotContentFilterMask);
         Assert.Equal(["oot-major", "oot-key", "oot-junk", "mm-token"], Visible(tracker));

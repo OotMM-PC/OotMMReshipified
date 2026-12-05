@@ -26,7 +26,8 @@ public sealed class ConfigViewModel : ViewModelBase
     private bool _hostFriendlyFire;
     private int _hostPvpDamage = OotMM.Core.Relay.RelayRules.DefaultPvpDamagePercent;
     private int _hostDeathLink;
-    private bool _hostContentFilters = true;
+    private int _hostTrackerPreset = (int)OotMM.Core.Relay.TrackerPreset.AreaThenGame;
+    private int _hostCheckInfo = (int)OotMM.Core.Relay.CheckInfo.Stone;
     private bool _hostEntranceMap = true;
     private bool _hostHints = true;
     private string _multiworldAddress = "";
@@ -63,7 +64,8 @@ public sealed class ConfigViewModel : ViewModelBase
         _hostFriendlyFire = settings.EnablePvp && settings.EnableFriendlyFire;
         _hostPvpDamage = OotMM.Core.Relay.PvpDamage.Clamp(settings.PvpDamagePercent);
         _hostDeathLink = (int)settings.DeathLink;
-        _hostContentFilters = settings.HostContentFilters;
+        _hostTrackerPreset = (int)settings.HostTrackerPreset;
+        _hostCheckInfo = (int)settings.HostCheckInfo;
         _hostEntranceMap = settings.HostEntranceMap;
         _hostHints = settings.HostHints;
         MmCard.PortAdultModel = settings.PortOotAdultModel;
@@ -284,12 +286,26 @@ public sealed class ConfigViewModel : ViewModelBase
         }
     }
 
-    public bool HostContentFilters
+    /// <summary>The session's tracker preset, as a <see cref="OotMM.Core.Relay.TrackerPreset"/> index.</summary>
+    public int HostTrackerPreset
     {
-        get => _hostContentFilters;
+        get => _hostTrackerPreset;
         set
         {
-            if (Set(ref _hostContentFilters, value))
+            if (Enum.IsDefined((OotMM.Core.Relay.TrackerPreset)value) && Set(ref _hostTrackerPreset, value))
+            {
+                FormChanged();
+            }
+        }
+    }
+
+    /// <summary>What the session's tracker tells about check contents, as a <see cref="OotMM.Core.Relay.CheckInfo"/> index.</summary>
+    public int HostCheckInfo
+    {
+        get => _hostCheckInfo;
+        set
+        {
+            if (Enum.IsDefined((OotMM.Core.Relay.CheckInfo)value) && Set(ref _hostCheckInfo, value))
             {
                 FormChanged();
             }
@@ -791,7 +807,8 @@ public sealed class ConfigViewModel : ViewModelBase
         _settings.EnableFriendlyFire = HostFriendlyFire;
         _settings.PvpDamagePercent = HostPvpDamage;
         _settings.DeathLink = (OotMM.Core.Relay.DeathLinkMode)HostDeathLink;
-        _settings.HostContentFilters = HostContentFilters;
+        _settings.HostTrackerPreset = (OotMM.Core.Relay.TrackerPreset)HostTrackerPreset;
+        _settings.HostCheckInfo = (OotMM.Core.Relay.CheckInfo)HostCheckInfo;
         _settings.HostEntranceMap = HostEntranceMap;
         _settings.HostHints = HostHints;
         _settings.Traps = Traps.Current;

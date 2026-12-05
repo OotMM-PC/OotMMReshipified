@@ -9,6 +9,8 @@ public sealed class TrackerScrollTests
         var tracker = new TrackerTabViewModel();
         tracker.SetChecks(Enumerable.Range(0, 6).Select(i =>
             new CheckRowViewModel(i % 2 == 0 ? "OOT" : "MM", $"Check {i}", "item", $"check{i}") { InLogic = true }));
+        tracker.SetScope(TrackerContentFilterTests.WholeGames());
+        tracker.ViewIndex = 2;
         return tracker;
     }
 
@@ -37,7 +39,7 @@ public sealed class TrackerScrollTests
         Assert.NotEqual(token, tracker.ScrollResetToken);
 
         token = tracker.ScrollResetToken;
-        tracker.GameFilterIndex = 1;
+        tracker.ViewIndex = 0;
         tracker.HideCollected = false;
         tracker.OnlyInLogic = false;
         Assert.Equal(token + 3, tracker.ScrollResetToken);

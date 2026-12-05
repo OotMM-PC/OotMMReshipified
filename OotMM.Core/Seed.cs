@@ -28,6 +28,22 @@ public sealed class Seed
     public CosmeticsInfo Cosmetics { get; init; } = new(false, true, true, "");
 
     public IReadOnlyList<ItemPlacement> Placements { get; init; } = [];
+    public IReadOnlyList<TrackerPlace> Places { get; init; } = [];
+
+    public bool HasPlaces => Places.Count > 0;
+
+    /// <summary>The place a game's location report is in, following og's instance, room and entrance keys.</summary>
+    public TrackerPlace? PlaceAt(GameLocation location)
+    {
+        var candidates = Places
+            .Where(place => place.Scenes.Any(s => s.Game == location.Game && s.Scene == location.Scene))
+            .ToList();
+        return candidates.FirstOrDefault(p => p.Instance is { } instance && instance == location.Instance)
+               ?? candidates.FirstOrDefault(p => p.Room is { } room && room == location.Room)
+               ?? candidates.FirstOrDefault(p => p.Entrance is { } entrance && entrance == location.Entrance)
+               ?? candidates.FirstOrDefault(p => !p.IsKeyed);
+    }
+
     public IReadOnlyList<EntranceMapping> Entrances { get; init; } = [];
     public IReadOnlyList<StartingItem> StartingItems { get; init; } = [];
 

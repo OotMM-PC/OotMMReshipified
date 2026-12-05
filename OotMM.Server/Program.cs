@@ -51,8 +51,8 @@ foreach (var arg in args)
         case "-h" or "--help" or "/?":
             Console.WriteLine("OoTMM dedicated multiworld server (protocol v4)\n"
                               + "usage: ootmm_server [port] [--pvp] [--friendly-fire] [--pvp-damage=<percent>]\n"
-                              + "                    [--death-link=off|team|global] [--no-content-filters]\n"
-                              + "                    [--no-entrance-map] [--no-hints]\n"
+                              + "                    [--death-link=off|team|global] [--tracker=<preset>]\n"
+                              + "                    [--check-info=off|stone|always] [--no-entrance-map] [--no-hints]\n"
                               + "       ootmm_server --register-manifest [--world-state <dir>]\n"
                               + "                    <player1-seed> ... <playerN-seed>\n\n"
                               + "Normal settings load from server.properties next to the executable.");
@@ -65,9 +65,6 @@ foreach (var arg in args)
             continue;
         case "--death-link":
             config.Rules.DeathLink = DeathLinkMode.Global;
-            continue;
-        case "--no-content-filters":
-            config.Rules.ContentFilters = false;
             continue;
         case "--no-entrance-map":
             config.Rules.EntranceMap = false;
@@ -100,6 +97,31 @@ foreach (var arg in args)
         }
 
         config.Rules.DeathLink = mode;
+        continue;
+    }
+
+    if (arg.StartsWith("--tracker=", StringComparison.Ordinal))
+    {
+        if (TrackerPresets.Parse(arg["--tracker=".Length..]) is not { } preset)
+        {
+            Console.Error.WriteLine(
+                $"ootmm_server: invalid argument '{arg}' (expected off, area, areaThenGame, noneThenArea, noneThenGame or all)");
+            return 2;
+        }
+
+        config.Rules.Tracker = preset;
+        continue;
+    }
+
+    if (arg.StartsWith("--check-info=", StringComparison.Ordinal))
+    {
+        if (CheckInfos.Parse(arg["--check-info=".Length..]) is not { } info)
+        {
+            Console.Error.WriteLine($"ootmm_server: invalid argument '{arg}' (expected off, stone or always)");
+            return 2;
+        }
+
+        config.Rules.CheckInfo = info;
         continue;
     }
 
@@ -148,6 +170,8 @@ file sealed class ServerProperties
         }
 
         var lineNo = 0;
+        var checkInfoSet = false;
+        var legacyContentFiltersOff = false;
         foreach (var raw in File.ReadAllLines(path))
         {
             lineNo++;
@@ -186,6 +210,37 @@ file sealed class ServerProperties
                     }
 
                     break;
+                case "tracker":
+                    if (TrackerPresets.Parse(value) is { } preset)
+                    {
+                        config.Rules.Tracker = preset;
+                    }
+                    else
+                    {
+                        Console.Error.WriteLine(
+                            $"[server] server.properties line {lineNo}: invalid tracker value '{value}' (expected off, area, areaThenGame, noneThenArea, noneThenGame or all)");
+                    }
+
+                    break;
+                case "check-info":
+                    if (CheckInfos.Parse(value) is { } info)
+                    {
+                        config.Rules.CheckInfo = info;
+                        checkInfoSet = true;
+                    }
+                    else
+                    {
+                        Console.Error.WriteLine(
+                            $"[server] server.properties line {lineNo}: invalid check-info value '{value}' (expected off, stone or always)");
+                    }
+
+                    break;
+                case "content-filters":
+                    legacyContentFiltersOff = value.ToLowerInvariant() is "false" or "0" or "no" or "off";
+
+                    Console.Error.WriteLine(
+                        $"[server] server.properties line {lineNo}: content-filters is replaced by check-info");
+                    break;
                 case "pvp-damage" when int.TryParse(value, out var pvpDamage)
                                        && pvpDamage is >= PvpDamage.MinPercent and <= PvpDamage.MaxPercent:
                     config.Rules.PvpDamagePercent = pvpDamage;
@@ -194,8 +249,8 @@ file sealed class ServerProperties
                     Console.Error.WriteLine(
                         $"[server] server.properties line {lineNo}: invalid pvp-damage value '{value}' (expected {PvpDamage.MinPercent}-{PvpDamage.MaxPercent})");
                     break;
-                case "pvp" or "friendly-fire" or "timer-enabled" or "manifest-bootstrap" or "content-filters"
-                    or "entrance-map" or "hints":
+                case "pvp" or "friendly-fire" or "timer-enabled" or "manifest-bootstrap" or "entrance-map"
+                    or "hints":
                 {
                     var lowered = value.ToLowerInvariant();
                     var parsed = lowered is "true" or "1" or "yes" or "on";
@@ -211,7 +266,6 @@ file sealed class ServerProperties
                         case "pvp": config.Rules.Pvp = parsed; break;
                         case "friendly-fire": config.Rules.FriendlyFire = parsed; break;
                         case "manifest-bootstrap": config.Rules.AllowManifestBootstrap = parsed; break;
-                        case "content-filters": config.Rules.ContentFilters = parsed; break;
                         case "entrance-map": config.Rules.EntranceMap = parsed; break;
                         case "hints": config.Rules.Hints = parsed; break;
                         default: config.Rules.TimerEnabled = parsed; break;
@@ -283,6 +337,11 @@ file sealed class ServerProperties
             }
         }
 
+        if (legacyContentFiltersOff && !checkInfoSet)
+        {
+            config.Rules.CheckInfo = CheckInfo.Off;
+        }
+
         return config;
     }
 
@@ -316,10 +375,15 @@ file sealed class ServerProperties
                 + "# Register each player's seed manifest automatically when they first join.\n"
                 + "# Set false only when the room was provisioned with --register-manifest.\n"
                 + $"manifest-bootstrap={(config.Rules.AllowManifestBootstrap ? "true" : "false")}\n\n"
-                + "# Whether players may turn on the tracker's contents filters, which list the\n"
-                + "# checks holding keys, tokens and other items once they own the Stone of Agony.\n"
-                + "# Set false for challenge runs. A server rule; players cannot override it.\n"
-                + $"content-filters={(config.Rules.ContentFilters ? "true" : "false")}\n\n"
+                + "# Which checks the launcher's tracker lists. Each game follows its own Stone of Agony.\n"
+                + "# off: no tracker. area: the current area. areaThenGame: the current area, then the\n"
+                + "# whole game with the stone. noneThenArea: nothing, then the current area with the\n"
+                + "# stone. noneThenGame: nothing, then the whole game with the stone. all: the whole\n"
+                + "# game from the start. A server rule; players cannot override it.\n"
+                + $"tracker={TrackerPresets.Tag(config.Rules.Tracker)}\n\n"
+                + "# What the tracker tells about check contents. off: nothing. stone: contents filters\n"
+                + "# once that game's Stone of Agony is owned. always: contents filters from the start.\n"
+                + $"check-info={CheckInfos.Tag(config.Rules.CheckInfo)}\n\n"
                 + "# Whether players may use the launcher's Map tab, which marks each shuffled\n"
                 + "# entrance once they have gone through it. A server rule; players cannot override it.\n"
                 + $"entrance-map={(config.Rules.EntranceMap ? "true" : "false")}\n\n"

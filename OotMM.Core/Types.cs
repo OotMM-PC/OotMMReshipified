@@ -9,7 +9,27 @@ public sealed record CheckRef(
     IReadOnlyList<string> Aliases,
     uint? SceneId,
     string Type,
-    uint? Flag);
+    uint? Flag)
+{
+    /// <summary>The seed places this check is in; empty when it counts for the whole game only or the seed predates places.</summary>
+    public IReadOnlyList<string> Places { get; init; } = [];
+
+    public string Region { get; init; } = "";
+}
+
+public sealed record TrackerPlaceScene(Game Game, uint Scene);
+
+public sealed record TrackerPlace(
+    string Id,
+    Game Game,
+    string Name,
+    IReadOnlyList<TrackerPlaceScene> Scenes,
+    uint? Instance,
+    uint? Room,
+    uint? Entrance)
+{
+    public bool IsKeyed => Instance is not null || Room is not null || Entrance is not null;
+}
 
 public sealed record ItemPlacement(
     CheckRef Check,

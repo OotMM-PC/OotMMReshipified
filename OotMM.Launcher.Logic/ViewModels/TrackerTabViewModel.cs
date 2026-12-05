@@ -30,6 +30,22 @@ public sealed class HintLineViewModel : ViewModelBase
         $"<span style=\"color:{part.Met switch { true => met, false => missing, null => plain }}\">{System.Net.WebUtility.HtmlEncode(part.Text)}</span>"));
 }
 
+public sealed record TrackerScope(
+    TrackerLevel Oot,
+    TrackerLevel Mm,
+    Game? CurrentGame,
+    string? CurrentPlaceId,
+    string CurrentPlaceName,
+    bool OotContents,
+    bool MmContents,
+    string Notes,
+    bool Waiting,
+    bool Areas)
+{
+    public static TrackerScope Empty { get; } =
+        new(TrackerLevel.None, TrackerLevel.None, null, null, "", false, false, "", false, false);
+}
+
 public sealed class CheckRowViewModel : ViewModelBase
 {
     private bool _collected;
@@ -61,6 +77,8 @@ public sealed class CheckRowViewModel : ViewModelBase
     public bool Required { get; init; }
 
     public bool HasHint { get; init; }
+
+    public IReadOnlyList<string> Places { get; init; } = [];
 
     public bool Collected
     {
@@ -113,7 +131,10 @@ public sealed class TrackerTabViewModel : ViewModelBase
 {
     private List<CheckRowViewModel> _allChecks = [];
     private string _filterText = "";
-    private int _gameFilterIndex;
+    private TrackerScope _scope = TrackerScope.Empty;
+    private TrackerView _preferredView = TrackerView.CurrentArea;
+    private IReadOnlyList<TrackerView> _views = [];
+    private TrackerView? _view;
     private bool _hideCollected = true;
     private bool _onlyInLogic = true;
     private bool _devMode;
@@ -125,13 +146,11 @@ public sealed class TrackerTabViewModel : ViewModelBase
     private bool _isMultiworld;
     private int _ootContentFilter;
     private int _mmContentFilter;
-    private bool _ootRevealed;
-    private bool _mmRevealed;
-    private bool _separateStones;
     private bool _hasRequiredData;
-    private bool _contentFiltersEnabled;
     private string _ootContentLabels = "Any contents";
     private string _mmContentLabels = "Any contents";
+    private string _ootContentBits = "0";
+    private string _mmContentBits = "0";
     private int _scrollResetToken;
     private bool _showHints;
     private CheckRowViewModel? _hintRow;
@@ -264,83 +283,209 @@ public sealed class TrackerTabViewModel : ViewModelBase
         RaiseListChanged();
     }
 
-    /// <summary>Whether the player turned the contents filters on and the session allows them.</summary>
-    public bool ContentFiltersEnabled
+    private const int WayOfTheHeroBit = 1;
+    private const int FirstKindBit = 2;
+
+    /// <summary>The view choices this session's tracker rule allows right now, joined by "|".</summary>
+    public string ViewLabels => string.Join("|", _views.Select(TrackerRules.ViewLabel));
+
+    public int ViewIndex
     {
-        get => _contentFiltersEnabled;
+        get => _view is { } view ? IndexOfView(view) : -1;
         set
         {
-            if (!Set(ref _contentFiltersEnabled, value))
+            if (value < 0 || value >= _views.Count || _views[value] == _view)
             {
                 return;
             }
 
-            if (!value)
-            {
-                _ootContentFilter = 0;
-                _mmContentFilter = 0;
-                Raise(nameof(OotContentFilterMask));
-                Raise(nameof(MmContentFilterMask));
-            }
-
-            Raise(nameof(ShowOotContentFilter));
-            Raise(nameof(ShowMmContentFilter));
+            _preferredView = _views[value];
+            UpdateView();
             FiltersChanged();
         }
     }
+
+    private int IndexOfView(TrackerView view)
+    {
+        for (var i = 0; i < _views.Count; i++)
+        {
+            if (_views[i] == view)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    public bool HasView => _view is not null;
+
+    public bool ShowViewPicker => _views.Count > 1;
+
+    public string ViewLabel => _view is { } view ? TrackerRules.ViewLabel(view) : "";
+
+    public string WaitingText => _scope.Waiting ? "Waiting for the game to say where you are." : "Nothing to track yet.";
+
+    /// <summary>Lines telling the player what the session's tracker rule still holds back, joined by newlines.</summary>
+    public string NoticeText => _scope.Notes;
+
+    public string EmptyListText =>
+        _filterText.Trim().Length > 0 ? $"No checks match \"{_filterText.Trim()}\"."
+        : _view == TrackerView.CurrentArea && !_allChecks.Any(InScope) ? "No checks in this area."
+        : "No checks to show with these filters.";
+
+    /// <summary>Sets what the session's tracker rule lets the player see and where the game says they are.</summary>
+    public void SetScope(TrackerScope scope)
+    {
+        if (scope == _scope)
+        {
+            return;
+        }
+
+        var gameChanged = scope.CurrentGame != _scope.CurrentGame;
+        var placeChanged = gameChanged || scope.CurrentPlaceId != _scope.CurrentPlaceId;
+        _scope = scope;
+        if (!scope.OotContents && _ootContentFilter != 0)
+        {
+            _ootContentFilter = 0;
+            Raise(nameof(OotContentFilterMask));
+        }
+
+        if (!scope.MmContents && _mmContentFilter != 0)
+        {
+            _mmContentFilter = 0;
+            Raise(nameof(MmContentFilterMask));
+        }
+
+        Raise(nameof(WaitingText));
+        Raise(nameof(NoticeText));
+        if (UpdateView() || (placeChanged && _view == TrackerView.CurrentArea)
+                         || (gameChanged && _view == TrackerView.CurrentGame))
+        {
+            FiltersChanged();
+        }
+        else
+        {
+            RaiseListChanged();
+        }
+    }
+
+    private bool UpdateView()
+    {
+        var views = TrackerRules.Views(_scope.Oot, _scope.Mm, _scope.CurrentGame, _scope.Areas);
+        var view = TrackerRules.Effective(_preferredView, views);
+        var viewChanged = view != _view;
+        var viewsChanged = !views.SequenceEqual(_views);
+        _views = views;
+        _view = view;
+        if (viewsChanged)
+        {
+            Raise(nameof(ViewLabels));
+            Raise(nameof(ShowViewPicker));
+        }
+
+        if (viewChanged || viewsChanged)
+        {
+            Raise(nameof(ViewIndex));
+        }
+
+        if (viewChanged)
+        {
+            Raise(nameof(HasView));
+            Raise(nameof(ViewLabel));
+        }
+
+        Raise(nameof(ShowOotContentFilter));
+        Raise(nameof(ShowMmContentFilter));
+        return viewChanged;
+    }
+
+    private bool ViewShows(Game game) => _view switch
+    {
+        TrackerView.CurrentArea or TrackerView.CurrentGame => _scope.CurrentGame == game,
+        TrackerView.Oot => game == Game.Oot,
+        TrackerView.Mm => game == Game.Mm,
+        TrackerView.Both => true,
+        _ => false,
+    };
+
+    private static Game GameOf(CheckRowViewModel row) => row.GameTag == "MM" ? Game.Mm : Game.Oot;
+
+    private bool InScope(CheckRowViewModel row) => _view switch
+    {
+        TrackerView.CurrentArea => _scope.CurrentPlaceId is { } place && row.Places.Contains(place),
+        null => false,
+        _ => ViewShows(GameOf(row)),
+    };
 
     /// <summary>The filter choices for a game, each with how many checks the list would show for it, joined by "|".</summary>
     public string OotContentLabels => _ootContentLabels;
 
     public string MmContentLabels => _mmContentLabels;
 
-    private string ContentLabels(string gameTag, bool counted, string[] terms)
+    /// <summary>The mask bit each of a game's filter choices toggles, joined by "|"; the first choice is any contents.</summary>
+    public string OotContentBits => _ootContentBits;
+
+    public string MmContentBits => _mmContentBits;
+
+    private (string Labels, string Bits) ContentChoices(Game game, int mask, string[] terms)
     {
         var required = 0;
         var perKind = new int[ContentKinds.Length];
-        if (counted)
+        foreach (var row in _allChecks)
         {
-            foreach (var row in _allChecks)
+            if (GameOf(row) != game || !InScope(row) || !PassesToggles(row) || !MatchesSearch(row, terms))
             {
-                if (row.GameTag != gameTag || !PassesToggles(row) || !MatchesSearch(row, terms))
-                {
-                    continue;
-                }
+                continue;
+            }
 
-                required += row.Required ? 1 : 0;
-                var kind = Array.FindIndex(ContentKinds, k => k.Kind == row.Content);
-                if (kind >= 0)
-                {
-                    perKind[kind]++;
-                }
+            required += row.Required ? 1 : 0;
+            var kind = Array.FindIndex(ContentKinds, k => k.Kind == row.Content);
+            if (kind >= 0)
+            {
+                perKind[kind]++;
             }
         }
 
         var labels = new List<string> { "Any contents" };
+        var bits = new List<int> { 0 };
         if (_hasRequiredData)
         {
-            labels.Add(counted ? $"Way of the Hero ({required})" : "Way of the Hero");
+            labels.Add($"Way of the Hero ({required})");
+            bits.Add(WayOfTheHeroBit);
         }
 
-        labels.AddRange(ContentKinds.Select((kind, i) => counted ? $"{kind.Label} ({perKind[i]})" : kind.Label));
-        return string.Join("|", labels);
+        for (var i = 0; i < ContentKinds.Length; i++)
+        {
+            if (perKind[i] > 0 || (mask & (1 << (FirstKindBit + i))) != 0)
+            {
+                labels.Add($"{ContentKinds[i].Label} ({perKind[i]})");
+                bits.Add(FirstKindBit + i);
+            }
+        }
+
+        return (string.Join("|", labels), string.Join("|", bits));
     }
 
     private void RefreshContentLabels()
     {
         var terms = SearchTerms();
-        var oot = ContentLabels("OOT", _contentFiltersEnabled && _ootRevealed, terms);
-        if (oot != _ootContentLabels)
+        var (ootLabels, ootBits) = ContentChoices(Game.Oot, _ootContentFilter, terms);
+        if (ootLabels != _ootContentLabels || ootBits != _ootContentBits)
         {
-            _ootContentLabels = oot;
+            _ootContentLabels = ootLabels;
+            _ootContentBits = ootBits;
             Raise(nameof(OotContentLabels));
+            Raise(nameof(OotContentBits));
         }
 
-        var mm = ContentLabels("MM", _contentFiltersEnabled && _mmRevealed, terms);
-        if (mm != _mmContentLabels)
+        var (mmLabels, mmBits) = ContentChoices(Game.Mm, _mmContentFilter, terms);
+        if (mmLabels != _mmContentLabels || mmBits != _mmContentBits)
         {
-            _mmContentLabels = mm;
+            _mmContentLabels = mmLabels;
+            _mmContentBits = mmBits;
             Raise(nameof(MmContentLabels));
+            Raise(nameof(MmContentBits));
         }
     }
 
@@ -351,77 +496,33 @@ public sealed class TrackerTabViewModel : ViewModelBase
         _filterText.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(Fold).Where(t => t.Length > 0).ToArray();
 
-    /// <summary>The selected filter choices for a game, one bit per choice index; 0 means any contents.</summary>
+    /// <summary>The selected filter choices for a game, one bit per kind; 0 means any contents.</summary>
     public int OotContentFilterMask
     {
         get => _ootContentFilter;
-        set => SetContentFilter(ref _ootContentFilter, _contentFiltersEnabled && _ootRevealed, value,
-                                nameof(OotContentFilterMask));
+        set => SetContentFilter(ref _ootContentFilter, _scope.OotContents, value, nameof(OotContentFilterMask));
     }
 
     public int MmContentFilterMask
     {
         get => _mmContentFilter;
-        set => SetContentFilter(ref _mmContentFilter, _contentFiltersEnabled && _mmRevealed, value,
-                                nameof(MmContentFilterMask));
+        set => SetContentFilter(ref _mmContentFilter, _scope.MmContents, value, nameof(MmContentFilterMask));
     }
 
-    public bool OotContentUnlocked => _ootRevealed;
+    public bool ShowOotContentFilter => _scope.OotContents && ViewShows(Game.Oot);
 
-    public bool MmContentUnlocked => _mmRevealed;
+    public bool ShowMmContentFilter => _scope.MmContents && ViewShows(Game.Mm);
 
-    public string OotContentLockedText => LockedText("OoT");
-
-    public string MmContentLockedText => LockedText("MM");
-
-    public bool ShowOotContentFilter => _contentFiltersEnabled && _gameFilterIndex != 2;
-
-    public bool ShowMmContentFilter => _contentFiltersEnabled && _gameFilterIndex != 1;
-
-    private string LockedText(string game) =>
-        _separateStones ? $"Locked: find the {game} Stone of Agony"
-        : "Locked: find the Stone of Agony";
-
-    private void SetContentFilter(ref int field, bool unlocked, int value, string name)
+    private void SetContentFilter(ref int field, bool usable, int value, string name)
     {
-        var choices = ContentKinds.Length + (_hasRequiredData ? 2 : 1);
-        var next = unlocked ? value & (((1 << choices) - 1) & ~1) : 0;
+        var allowed = (((1 << ContentKinds.Length) - 1) << FirstKindBit) | (_hasRequiredData ? 1 << WayOfTheHeroBit : 0);
+        var next = usable ? value & allowed : 0;
         if (field != next)
         {
             field = next;
             Raise(name);
             FiltersChanged();
         }
-    }
-
-    /// <summary>Sets which games currently reveal what their checks hold, and whether each game has its own stone.</summary>
-    public void SetContentAccess(bool oot, bool mm, bool separateStones)
-    {
-        if (oot == _ootRevealed && mm == _mmRevealed && separateStones == _separateStones)
-        {
-            return;
-        }
-
-        _ootRevealed = oot;
-        _mmRevealed = mm;
-        _separateStones = separateStones;
-        if (!oot && _ootContentFilter != 0)
-        {
-            _ootContentFilter = 0;
-            Raise(nameof(OotContentFilterMask));
-        }
-
-        if (!mm && _mmContentFilter != 0)
-        {
-            _mmContentFilter = 0;
-            Raise(nameof(MmContentFilterMask));
-        }
-
-        Raise(nameof(OotContentUnlocked));
-        Raise(nameof(MmContentUnlocked));
-        Raise(nameof(OotContentLockedText));
-        Raise(nameof(MmContentLockedText));
-        RaiseListChanged();
     }
 
     private bool MatchesContents(CheckRowViewModel row)
@@ -432,19 +533,13 @@ public sealed class TrackerTabViewModel : ViewModelBase
             return true;
         }
 
-        var first = 1;
-        if (_hasRequiredData)
+        if ((mask & (1 << WayOfTheHeroBit)) != 0 && row.Required)
         {
-            if ((mask & 2) != 0 && row.Required)
-            {
-                return true;
-            }
-
-            first = 2;
+            return true;
         }
 
         var kind = Array.FindIndex(ContentKinds, k => k.Kind == row.Content);
-        return kind >= 0 && (mask & (1 << (first + kind))) != 0;
+        return kind >= 0 && (mask & (1 << (FirstKindBit + kind))) != 0;
     }
 
     public string FilterText
@@ -454,20 +549,7 @@ public sealed class TrackerTabViewModel : ViewModelBase
         {
             if (Set(ref _filterText, value))
             {
-                FiltersChanged();
-            }
-        }
-    }
-
-    public int GameFilterIndex
-    {
-        get => _gameFilterIndex;
-        set
-        {
-            if (Set(ref _gameFilterIndex, value))
-            {
-                Raise(nameof(ShowOotContentFilter));
-                Raise(nameof(ShowMmContentFilter));
+                Raise(nameof(EmptyListText));
                 FiltersChanged();
             }
         }
@@ -556,11 +638,7 @@ public sealed class TrackerTabViewModel : ViewModelBase
     private List<CheckRowViewModel> FilterChecks()
     {
         var terms = SearchTerms();
-        var matches = _allChecks.Where(r =>
-            (_gameFilterIndex != 1 || r.GameTag == "OOT")
-            && (_gameFilterIndex != 2 || r.GameTag == "MM")
-            && MatchesContents(r)
-            && MatchesSearch(r, terms)).ToList();
+        var matches = _allChecks.Where(r => InScope(r) && MatchesContents(r) && MatchesSearch(r, terms)).ToList();
 
         var rows = matches.Where(PassesToggles).ToList();
 
@@ -583,9 +661,26 @@ public sealed class TrackerTabViewModel : ViewModelBase
     public string SummaryText =>
         $"{_allChecks.Count(r => r.Collected)} / {_allChecks.Count} checks collected";
 
-    public string InLogicText => _solverLoaded
-        ? $"{_inLogicCount} check{(_inLogicCount == 1 ? "" : "s")} in logic right now"
-        : "No logic data in this seed — regenerate it to see check availability.";
+    public string InLogicText
+    {
+        get
+        {
+            if (!_solverLoaded)
+            {
+                return "No logic data in this seed — regenerate it to see check availability.";
+            }
+
+            var count = _allChecks.Count(r => InScope(r) && r.InLogic && !r.Collected);
+            return _view switch
+            {
+                TrackerView.CurrentArea => $"{count} in logic in {_scope.CurrentPlaceName}",
+                TrackerView.CurrentGame when _scope.CurrentGame is { } game => $"{count} in logic in {GameInfo.Title(game)}",
+                TrackerView.Oot => $"{count} in logic in {GameInfo.Title(Game.Oot)}",
+                TrackerView.Mm => $"{count} in logic in {GameInfo.Title(Game.Mm)}",
+                _ => $"{count} check{(count == 1 ? "" : "s")} in logic right now",
+            };
+        }
+    }
 
     public bool ShowStuckNote => _solverLoaded && _isMultiworld && _inLogicCount == 0
                                  && _allChecks.Any(r => !r.Collected);
@@ -692,6 +787,8 @@ public sealed class TrackerTabViewModel : ViewModelBase
         RefreshContentLabels();
         Raise(nameof(SummaryText));
         Raise(nameof(CollectedFraction));
+        Raise(nameof(InLogicText));
+        Raise(nameof(EmptyListText));
     }
 
     public void NotifyCheckStatesChanged()
@@ -710,24 +807,29 @@ public sealed class TrackerTabViewModel : ViewModelBase
 
     public void LoadSampleData()
     {
-        CheckRowViewModel Row(string tag, string name, string item, bool collected, bool inLogic,
+        CheckRowViewModel Row(string tag, string place, string name, string item, bool collected, bool inLogic,
                               ContentClass content = ContentClass.Normal) =>
-            new(tag, name, item, checkId: name) { Collected = collected, InLogic = inLogic, Content = content };
+            new(tag, name, item, checkId: name)
+            {
+                Collected = collected, InLogic = inLogic, Content = content, Places = [place],
+            };
 
         SetChecks(
         [
-            Row("OOT", "Deku Tree — Map Chest", "Kokiri Sword", true, true, ContentClass.Major),
-            Row("OOT", "Market — Mask Shop Delivery", "MM Song of Soaring", true, true, ContentClass.Major),
-            Row("OOT", "Hyrule Field — Ocarina of Time", "", false, true, ContentClass.Major),
-            Row("OOT", "Kakariko — Anju's Cuccos", "", false, true),
-            Row("OOT", "Dodongo's Cavern — Boss Heart Container", "", false, false),
-            Row("MM", "Clock Town — Postbox", "", false, true),
-            Row("MM", "Great Bay — Zora Cape Heart Piece", "", false, false),
-            Row("MM", "Woodfall Temple — Boss Key Chest", "", false, false, ContentClass.Key),
-            Row("MM", "Astral Observatory — Moon's Tear", "OOT Slingshot", true, true),
-            Row("MM", "Southern Swamp — Kotake's Mushroom Trade", "", false, true),
+            Row("OOT", "dungeon:DT", "Deku Tree — Map Chest", "Kokiri Sword", true, true, ContentClass.Major),
+            Row("OOT", "OOT_MARKET_CHILD_DAY", "Market — Mask Shop Delivery", "MM Song of Soaring", true, true, ContentClass.Major),
+            Row("OOT", "OOT_HYRULE_FIELD", "Hyrule Field — Ocarina of Time", "", false, true, ContentClass.Major),
+            Row("OOT", "OOT_KAKARIKO_VILLAGE", "Kakariko — Anju's Cuccos", "", false, true),
+            Row("OOT", "dungeon:DC", "Dodongo's Cavern — Boss Heart Container", "", false, false),
+            Row("MM", "MM_CLOCK_TOWN_SOUTH", "Clock Town — Postbox", "", false, true),
+            Row("MM", "MM_ZORA_CAPE", "Great Bay — Zora Cape Heart Piece", "", false, false),
+            Row("MM", "dungeon:WF", "Woodfall Temple — Boss Key Chest", "", false, false, ContentClass.Key),
+            Row("MM", "MM_OBSERVATORY", "Astral Observatory — Moon's Tear", "OOT Slingshot", true, true),
+            Row("MM", "MM_SOUTHERN_SWAMP", "Southern Swamp — Kotake's Mushroom Trade", "", false, true),
         ]);
         UpdateStats(4, solverLoaded: true, isMultiworld: false);
-        SetContentAccess(oot: true, mm: true, separateStones: true);
+        SetScope(new TrackerScope(TrackerLevel.Game, TrackerLevel.Game, Game.Oot, "OOT_HYRULE_FIELD", "Hyrule Field",
+                                  true, true, "", false, true));
+        ViewIndex = IndexOfView(TrackerView.Both);
     }
 }

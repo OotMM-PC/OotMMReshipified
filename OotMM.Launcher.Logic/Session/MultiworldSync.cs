@@ -90,8 +90,11 @@ public sealed class MultiworldSync : IDisposable
     public int PvpDamagePercent { get; private set; } = RelayRules.DefaultPvpDamagePercent;
     public DeathLinkMode DeathLink { get; private set; }
 
-    /// <summary>Whether the server allows the tracker's contents filters; null until its rules arrive.</summary>
-    public bool? ContentFilters { get; private set; }
+    /// <summary>The server's tracker preset; null until its rules arrive.</summary>
+    public TrackerPreset? TrackerPreset { get; private set; }
+
+    /// <summary>What the server lets the tracker tell about check contents; null until its rules arrive.</summary>
+    public CheckInfo? CheckInfo { get; private set; }
 
     /// <summary>Whether the server allows the entrance map; null until its rules arrive.</summary>
     public bool? EntranceMap { get; private set; }
@@ -105,6 +108,24 @@ public sealed class MultiworldSync : IDisposable
     public int TimerMax { get; private set; } = 250;
 
     public event Action? RulesChanged;
+
+    private void ReadTrackerRules(string line)
+    {
+        var preset = TrackerPresets.FromMetaLine(line);
+        var info = CheckInfos.FromMetaLine(line);
+        if (TrackerPreset is { } oldPreset && oldPreset != preset)
+        {
+            EventLogged?.Invoke($"The server set the tracker to {TrackerPresets.Tag(preset)}.", true);
+        }
+
+        if (CheckInfo is { } oldInfo && oldInfo != info)
+        {
+            EventLogged?.Invoke($"The server set check info to {CheckInfos.Tag(info)}.", true);
+        }
+
+        TrackerPreset = preset;
+        CheckInfo = info;
+    }
 
     public List<(ItemPlacement Placement, bool Collected)> ForeignOwnedChecks()
     {
@@ -322,9 +343,7 @@ public sealed class MultiworldSync : IDisposable
                     TimerMin = RelayProtocol.ExtractIntField(line, "timerMin");
                     TimerMax = RelayProtocol.ExtractIntField(line, "timerMax", 250);
                     Traps = TrapTuning.FromMetaLine(line);
-                    ContentFilters = ReadHostRule(
-                        line, "contentFilters", ContentFilters,
-                        "The server has turned the tracker's contents filters off.");
+                    ReadTrackerRules(line);
                     EntranceMap = ReadHostRule(
                         line, "entranceMap", EntranceMap, "The server has turned the entrance map off.");
                     Hints = ReadHostRule(line, "hints", Hints, "The server has turned hints off.");

@@ -97,7 +97,7 @@ public sealed class RelayEngine
                 ? $" (PvP damage {PvpDamage.Clamp(_rules.PvpDamagePercent)}%)" : "")
             + (_rules.DeathLink != DeathLinkMode.Off ? $" ({DeathLinkModes.Tag(_rules.DeathLink)} death link enabled)" : "")
             + (_rules.Traps.IsOriginal ? "" : " (custom traps)")
-            + (_rules.ContentFilters ? "" : " (tracker contents filters off)")
+            + $" (tracker {TrackerPresets.Tag(_rules.Tracker)}, check info {CheckInfos.Tag(_rules.CheckInfo)})"
             + (_rules.EntranceMap ? "" : " (entrance map off)")
             + (_rules.Hints ? "" : " (hints off)"));
         Log($"[relay] check state persists in {_storeDir}");
@@ -287,7 +287,9 @@ public sealed class RelayEngine
         + $",\"deathLinkMode\":\"{DeathLinkModes.Tag(_rules.DeathLink)}\""
         + $",\"timerEnabled\":{(_rules.TimerEnabled ? "true" : "false")}"
         + $",\"timerMin\":{_rules.TimerMinPercent},\"timerMax\":{_rules.TimerMaxPercent}"
-        + $",\"contentFilters\":{(_rules.ContentFilters ? "true" : "false")}"
+        + $",\"trackerPreset\":\"{TrackerPresets.Tag(_rules.Tracker)}\""
+        + $",\"checkInfo\":\"{CheckInfos.Tag(_rules.CheckInfo)}\""
+        + $",\"contentFilters\":{(_rules.CheckInfo != CheckInfo.Off ? "true" : "false")}"
         + $",\"entranceMap\":{(_rules.EntranceMap ? "true" : "false")}"
         + $",\"hints\":{(_rules.Hints ? "true" : "false")}"
         + $",\"traps\":{_rules.Traps.ToMetaJson()}}}\n";
@@ -730,7 +732,9 @@ public sealed class RelayEngine
                     + "  /unlock-check <session-id> <who> <check-id>  record a completed check\n"
                     + "  /unlock-all <session-id> <who> [game]     unlock every check for a player\n"
                     + "  /teleport <session-id> <who> <dest>       teleport a player\n"
-                    + "  /say <session-id> <message...>            broadcast a chat line to a room");
+                    + "  /say <session-id> <message...>            broadcast a chat line to a room\n"
+                    + "  /rule tracker <preset>                    off, area, areaThenGame, noneThenArea, noneThenGame, all\n"
+                    + "  /rule check-info <mode>                   off, stone, always");
                 return;
             case "/list-sessions":
                 ListSessions();
@@ -775,6 +779,31 @@ public sealed class RelayEngine
                                          + $",\"from\":\"server\",\"text\":{JsonText.EscapeString(message)}}}");
                 return;
             }
+            case "/rule" when parts.Length >= 3 && parts[1] == "tracker":
+                if (TrackerPresets.Parse(parts[2]) is { } preset)
+                {
+                    _rules.Tracker = preset;
+                }
+                else
+                {
+                    Log($"[relay] unknown tracker preset '{parts[2]}'");
+                }
+
+                return;
+            case "/rule" when parts.Length >= 3 && parts[1] == "check-info":
+                if (CheckInfos.Parse(parts[2]) is { } info)
+                {
+                    _rules.CheckInfo = info;
+                }
+                else
+                {
+                    Log($"[relay] unknown check info mode '{parts[2]}'");
+                }
+
+                return;
+            case "/rule":
+                Log("[relay] usage: /rule tracker <preset> or /rule check-info <mode> — /help lists the values");
+                return;
             default:
                 Log($"[relay] unknown command '{parts[0]}' — /help lists commands");
                 return;

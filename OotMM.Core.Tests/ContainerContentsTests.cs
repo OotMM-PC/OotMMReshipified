@@ -71,29 +71,4 @@ public class ContainerContentsTests
         Assert.Equal(ContentClass.Normal,
             ContainerContents.Classify(SeedWith(), Placement(Game.Oot, "OOT_BOMBCHU_10")));
     }
-
-    [Fact]
-    public void RevealFollowsTheSeedRuleAndEachGamesStone()
-    {
-        static Func<string, bool> Owning(params string[] items) => items.Contains;
-
-        var always = SeedWith(new() { ["csmc"] = "always" });
-        Assert.True(ContainerContents.IsRevealed(always, Game.Oot, Owning()));
-
-        var never = SeedWith(new() { ["csmc"] = "never" });
-        Assert.False(ContainerContents.IsRevealed(never, Game.Mm, Owning("MM_STONE_OF_AGONY", "OOT_STONE_OF_AGONY")));
-
-        var split = SeedWith(new() { ["csmc"] = "agony" }, new() { ["stoneAgonyMm"] = true });
-        Assert.True(ContainerContents.IsRevealed(split, Game.Mm, Owning("MM_STONE_OF_AGONY")));
-        Assert.False(ContainerContents.IsRevealed(split, Game.Oot, Owning("MM_STONE_OF_AGONY")));
-        Assert.False(ContainerContents.IsRevealed(split, Game.Mm, Owning("OOT_STONE_OF_AGONY")));
-
-        var ootOnly = SeedWith(new() { ["csmc"] = "agony" });
-        Assert.True(ContainerContents.IsRevealed(ootOnly, Game.Mm, Owning("OOT_STONE_OF_AGONY")));
-
-        var shared = SeedWith(new() { ["csmc"] = "agony" }, new() { ["sharedStoneAgony"] = true });
-        Assert.True(ContainerContents.IsRevealed(shared, Game.Oot, Owning("SHARED_STONE_OF_AGONY")));
-        Assert.True(ContainerContents.IsRevealed(shared, Game.Mm, Owning("SHARED_STONE_OF_AGONY")));
-        Assert.False(ContainerContents.IsRevealed(shared, Game.Mm, Owning("MM_STONE_OF_AGONY")));
-    }
 }

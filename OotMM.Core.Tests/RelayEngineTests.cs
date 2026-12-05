@@ -398,16 +398,43 @@ public class RelayEngineTests : IDisposable
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void SessionMetaAnnouncesWhetherContentFiltersAreAllowed(bool allowed)
+    [InlineData(TrackerPreset.NoneThenGame, CheckInfo.Off, false)]
+    [InlineData(TrackerPreset.AreaThenGame, CheckInfo.Stone, true)]
+    [InlineData(TrackerPreset.All, CheckInfo.Always, true)]
+    public void SessionMetaAnnouncesTheTrackerRules(TrackerPreset preset, CheckInfo info, bool legacyFilters)
     {
-        var port = StartEngine(new RelayRules { ContentFilters = allowed });
+        var port = StartEngine(new RelayRules { Tracker = preset, CheckInfo = info });
         using var p1 = new Wire(port);
         p1.Send(Hello(1, "p1"));
         var meta = p1.ReceiveType(RelayProtocol.SessionMeta);
         Assert.NotNull(meta);
-        Assert.Contains($"\"contentFilters\":{(allowed ? "true" : "false")}", meta);
+        Assert.Contains($"\"trackerPreset\":\"{TrackerPresets.Tag(preset)}\"", meta);
+        Assert.Contains($"\"checkInfo\":\"{CheckInfos.Tag(info)}\"", meta);
+        Assert.Contains($"\"contentFilters\":{(legacyFilters ? "true" : "false")}", meta);
+    }
+
+    [Fact]
+    public void RuleCommandsChangeTheTrackerRulesLive()
+    {
+        var port = StartEngine();
+        using var p1 = new Wire(port);
+        p1.Send(Hello(1, "p1"));
+        Assert.Contains("\"trackerPreset\":\"areaThenGame\"", p1.ReceiveType(RelayProtocol.SessionMeta));
+
+        _engine!.SubmitCommand("/rule tracker noneThenArea");
+        _engine.SubmitCommand("/rule check-info always");
+        _engine.SubmitCommand("/rule tracker sideways");
+
+        string? meta = null;
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (DateTime.UtcNow < deadline && meta?.Contains("\"checkInfo\":\"always\"") != true)
+        {
+            meta = p1.ReceiveType(RelayProtocol.SessionMeta);
+        }
+
+        Assert.NotNull(meta);
+        Assert.Contains("\"trackerPreset\":\"noneThenArea\"", meta);
+        Assert.Contains("\"checkInfo\":\"always\"", meta);
     }
 
     [Theory]

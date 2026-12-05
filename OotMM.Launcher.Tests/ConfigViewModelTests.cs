@@ -1,3 +1,4 @@
+using OotMM.Core.Relay;
 using OotMM.Launcher.Models;
 using OotMM.Launcher.Services;
 using OotMM.Launcher.ViewModels;
@@ -39,15 +40,35 @@ public sealed class ConfigViewModelTests
     }
 
     [Fact]
-    public void ContentFiltersRuleDefaultsToAllowedAndSaves()
+    public void TrackerRulesDefaultToAreaThenGameWithStoneContentsAndSave()
     {
         var settings = new UiSettings();
         var config = new ConfigViewModel(settings, new NoPicker(), () => { }, (_, _, _, _) => { });
-        Assert.True(config.HostContentFilters);
+        Assert.Equal((int)TrackerPreset.AreaThenGame, config.HostTrackerPreset);
+        Assert.Equal((int)CheckInfo.Stone, config.HostCheckInfo);
 
-        config.HostContentFilters = false;
-        Assert.False(settings.HostContentFilters);
-        Assert.False(new ConfigViewModel(settings, new NoPicker(), () => { }, (_, _, _, _) => { }).HostContentFilters);
+        config.HostTrackerPreset = (int)TrackerPreset.NoneThenGame;
+        config.HostCheckInfo = (int)CheckInfo.Always;
+        config.HostTrackerPreset = 99;
+        Assert.Equal(TrackerPreset.NoneThenGame, settings.HostTrackerPreset);
+        Assert.Equal(CheckInfo.Always, settings.HostCheckInfo);
+
+        var reopened = new ConfigViewModel(settings, new NoPicker(), () => { }, (_, _, _, _) => { });
+        Assert.Equal((int)TrackerPreset.NoneThenGame, reopened.HostTrackerPreset);
+        Assert.Equal((int)CheckInfo.Always, reopened.HostCheckInfo);
+    }
+
+    [Theory]
+    [InlineData("""{"HostContentFilters":false}""", CheckInfo.Off)]
+    [InlineData("""{"HostContentFilters":true}""", CheckInfo.Stone)]
+    [InlineData("""{"HostCheckInfo":"Always"}""", CheckInfo.Always)]
+    public void OldContentsFilterSettingsBecomeCheckInfo(string json, CheckInfo expected)
+    {
+        var settings = System.Text.Json.JsonSerializer.Deserialize<UiSettings>(json)!;
+        Assert.Equal(expected, settings.HostCheckInfo);
+        Assert.Equal(TrackerPreset.AreaThenGame, settings.HostTrackerPreset);
+        Assert.DoesNotContain("HostContentFilters", System.Text.Json.JsonSerializer.Serialize(settings));
+        Assert.Contains("\"HostCheckInfo\":\"" + expected + "\"", System.Text.Json.JsonSerializer.Serialize(settings));
     }
 
     [Fact]

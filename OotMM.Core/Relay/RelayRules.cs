@@ -119,6 +119,46 @@ public sealed class RelayRules
     public bool Hints { get; set; } = true;
     public bool CrossWorldHints { get; set; }
     public TrapTuning Traps { get; set; } = new();
+
+    public RelayRules Clone() => new()
+    {
+        Pvp = Pvp,
+        FriendlyFire = FriendlyFire,
+        PvpDamagePercent = PvpDamagePercent,
+        DeathLink = DeathLink,
+        TimerEnabled = TimerEnabled,
+        TimerMinPercent = TimerMinPercent,
+        TimerMaxPercent = TimerMaxPercent,
+        AllowManifestBootstrap = AllowManifestBootstrap,
+        Tracker = Tracker,
+        CheckInfo = CheckInfo,
+        EntranceMap = EntranceMap,
+        Hints = Hints,
+        CrossWorldHints = CrossWorldHints,
+        Traps = Traps.Normalized(),
+    };
+
+    public bool SameAs(RelayRules other) =>
+        Pvp == other.Pvp && FriendlyFire == other.FriendlyFire && PvpDamagePercent == other.PvpDamagePercent
+        && DeathLink == other.DeathLink && TimerEnabled == other.TimerEnabled
+        && TimerMinPercent == other.TimerMinPercent && TimerMaxPercent == other.TimerMaxPercent
+        && AllowManifestBootstrap == other.AllowManifestBootstrap && Tracker == other.Tracker
+        && CheckInfo == other.CheckInfo && EntranceMap == other.EntranceMap && Hints == other.Hints
+        && CrossWorldHints == other.CrossWorldHints && Traps.SameAs(other.Traps);
+
+    public IEnumerable<string> Summary()
+    {
+        yield return $"tracker and hints: tracker {TrackerPresets.Tag(Tracker)}, check info {CheckInfos.Tag(CheckInfo)}"
+                     + $", cross-world hints {OnOff(CrossWorldHints)}, hints {OnOff(Hints)}, entrance map {OnOff(EntranceMap)}";
+        yield return Pvp
+            ? $"pvp: on, {PvpDamage.Clamp(PvpDamagePercent)}% damage, friendly fire {OnOff(FriendlyFire)}"
+            : "pvp: off";
+        yield return $"death link: {DeathLinkModes.Tag(DeathLink)}";
+        yield return Traps.IsOriginal ? "traps: original" : $"traps: custom {Traps.ToMetaJson()}";
+        yield return TimerEnabled ? $"game speed: {TimerMinPercent}% to {TimerMaxPercent}%" : "game speed: fixed at 100%";
+    }
+
+    private static string OnOff(bool value) => value ? "on" : "off";
 }
 
 public static class PvpDamage

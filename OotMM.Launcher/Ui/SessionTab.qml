@@ -6,6 +6,7 @@ ColumnLayout {
     id: tab
 
     property var vm
+    property var rules
 
     spacing: 8
 
@@ -17,6 +18,18 @@ ColumnLayout {
         color: theme.dim
         font.family: theme.font
         font.pixelSize: 12
+    }
+
+    GoldButton {
+        Layout.fillWidth: true
+        visible: !!(tab.vm && tab.vm.coordinatorReady && tab.rules)
+        enabled: !!(tab.rules && (!tab.rules.isPlayer || tab.rules.hasRules))
+        text: !tab.rules ? "" : tab.rules.isPlayer ? (tab.rules.hasRules ? "View the host's rules" : "Rules arrive once connected")
+                                                   : "Session rules"
+        tip: !tab.rules ? "" : tab.rules.isPlayer ? "The rules the host set for this session."
+                         : tab.rules.isSolo ? "Tracker, check info and trap rules for this game. Changes take effect when you apply them."
+                         : "Change the rules for everyone in the session. Players get them as soon as you apply."
+        onClicked: rulesPopup.show("tracker")
     }
 
     GoldButton {
@@ -171,5 +184,10 @@ ColumnLayout {
 
     Item {
         Layout.fillHeight: true
+    }
+
+    SessionRulesPopup {
+        id: rulesPopup
+        rules: tab.rules
     }
 }

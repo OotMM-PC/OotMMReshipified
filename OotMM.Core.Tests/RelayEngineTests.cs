@@ -437,6 +437,64 @@ public class RelayEngineTests : IDisposable
         Assert.Contains("\"checkInfo\":\"always\"", meta);
     }
 
+    [Fact]
+    public void SubmittedRulesReachConnectedPlayersAndStayInOrderWithCommands()
+    {
+        var rules = new RelayRules();
+        var port = StartEngine(rules);
+        using var p1 = new Wire(port);
+        p1.Send(Hello(1, "p1"));
+        Assert.Contains("\"pvp\":false", p1.ReceiveType(RelayProtocol.SessionMeta));
+
+        var changed = new RelayRules
+        {
+            Pvp = true,
+            FriendlyFire = true,
+            PvpDamagePercent = 150,
+            DeathLink = DeathLinkMode.Team,
+            TimerEnabled = false,
+            Tracker = TrackerPreset.All,
+            Traps = new TrapTuning { FireSeconds = 4 },
+        };
+        _engine!.SubmitRules(changed);
+        changed.Pvp = false;
+        _engine.SubmitCommand("/rule tracker area");
+
+        string? meta = null;
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (DateTime.UtcNow < deadline && meta?.Contains("\"trackerPreset\":\"area\"") != true)
+        {
+            meta = p1.ReceiveType(RelayProtocol.SessionMeta);
+        }
+
+        Assert.NotNull(meta);
+        Assert.Contains("\"pvp\":true", meta);
+        Assert.Contains("\"friendlyFire\":true", meta);
+        Assert.Contains("\"pvpDamage\":150", meta);
+        Assert.Contains("\"deathLinkMode\":\"team\"", meta);
+        Assert.Contains("\"timerEnabled\":false", meta);
+        Assert.Equal(4, TrapTuning.FromMetaLine(meta).FireSeconds);
+    }
+
+    [Fact]
+    public void SubmittedRulesChangeWhetherHintSharesAreAccepted()
+    {
+        var (source, teammate, rival) = JoinTwoTeams(new RelayRules { CrossWorldHints = true });
+        using (source)
+        using (teammate)
+        using (rival)
+        {
+            _engine!.SubmitRules(new RelayRules { CrossWorldHints = true, CheckInfo = CheckInfo.Stone });
+            source.Send(Share(1, 2));
+            Assert.Null(source.ReceiveType(RelayProtocol.HintShareStored, timeoutMs: 1500));
+
+            _engine.SubmitRules(new RelayRules { CrossWorldHints = true, CheckInfo = CheckInfo.Hints });
+            source.Send(Share(1, 2));
+            Assert.NotNull(source.ReceiveType(RelayProtocol.HintShareStored));
+            Assert.NotNull(teammate.ReceiveWhere(IsShare));
+        }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

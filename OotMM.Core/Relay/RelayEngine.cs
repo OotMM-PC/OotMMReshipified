@@ -33,7 +33,7 @@ public sealed class RelayEngine
 {
     private readonly string _storeDir;
     private readonly RelayRules _rules;
-    private readonly Queue<string> _commands = [];
+    private readonly Queue<Action> _commands = [];
     private readonly Lock _commandLock = new();
     private readonly List<ClientConn> _clients = [];
     private readonly Dictionary<string, V4RoomStore> _rooms = [];
@@ -59,8 +59,41 @@ public sealed class RelayEngine
     {
         lock (_commandLock)
         {
-            _commands.Enqueue(line);
+            _commands.Enqueue(() => RunCommand(line));
         }
+    }
+
+    public void SubmitRules(RelayRules rules)
+    {
+        var copy = rules.Clone();
+        lock (_commandLock)
+        {
+            _commands.Enqueue(() => ApplyRules(copy));
+        }
+    }
+
+    public bool Running => _running;
+
+    private volatile bool _running;
+
+    private void ApplyRules(RelayRules rules)
+    {
+        var wasSharing = SharingHints;
+        _rules.Pvp = rules.Pvp;
+        _rules.FriendlyFire = rules.FriendlyFire;
+        _rules.PvpDamagePercent = rules.PvpDamagePercent;
+        _rules.DeathLink = rules.DeathLink;
+        _rules.TimerEnabled = rules.TimerEnabled;
+        _rules.TimerMinPercent = rules.TimerMinPercent;
+        _rules.TimerMaxPercent = rules.TimerMaxPercent;
+        _rules.AllowManifestBootstrap = rules.AllowManifestBootstrap;
+        _rules.Tracker = rules.Tracker;
+        _rules.CheckInfo = rules.CheckInfo;
+        _rules.EntranceMap = rules.EntranceMap;
+        _rules.Hints = rules.Hints;
+        _rules.CrossWorldHints = rules.CrossWorldHints;
+        _rules.Traps = rules.Traps;
+        DeliverHintsIfStarted(wasSharing);
     }
 
     public int Run(int port, CancellationToken stop)
@@ -92,15 +125,14 @@ public sealed class RelayEngine
         }
 
         BoundPort = ((IPEndPoint)listener.LocalEndPoint!).Port;
+        _running = true;
         Log($"[relay] multiworld relay listening on port {BoundPort}"
-            + (_rules.Pvp ? " (PvP enabled)" : "") + (_rules.Pvp && _rules.FriendlyFire ? " (friendly fire enabled)" : "")
-            + (_rules.Pvp && PvpDamage.Clamp(_rules.PvpDamagePercent) != RelayRules.DefaultPvpDamagePercent
-                ? $" (PvP damage {PvpDamage.Clamp(_rules.PvpDamagePercent)}%)" : "")
-            + (_rules.DeathLink != DeathLinkMode.Off ? $" ({DeathLinkModes.Tag(_rules.DeathLink)} death link enabled)" : "")
-            + (_rules.Traps.IsOriginal ? "" : " (custom traps)")
-            + $" (tracker {TrackerPresets.Tag(_rules.Tracker)}, check info {CheckInfos.Tag(_rules.CheckInfo)})"
-            + (_rules.EntranceMap ? "" : " (entrance map off)")
-            + (_rules.Hints ? "" : " (hints off)"));
+            + (_rules.AllowManifestBootstrap ? "" : " (manifest bootstrap off)"));
+        foreach (var line in _rules.Summary())
+        {
+            Log($"[relay]   {line}");
+        }
+
         Log($"[relay] check state persists in {_storeDir}");
 
         var lastMeta = SessionMetaLine();
@@ -131,7 +163,7 @@ public sealed class RelayEngine
 
             while (true)
             {
-                string? command;
+                Action? command;
                 lock (_commandLock)
                 {
                     if (!_commands.TryDequeue(out command))
@@ -140,7 +172,7 @@ public sealed class RelayEngine
                     }
                 }
 
-                RunCommand(command);
+                command();
             }
 
             var currentMeta = SessionMetaLine();
@@ -207,6 +239,8 @@ public sealed class RelayEngine
             client.Sock.Close();
         }
 
+        _clients.Clear();
+        _running = false;
         return 0;
     }
 

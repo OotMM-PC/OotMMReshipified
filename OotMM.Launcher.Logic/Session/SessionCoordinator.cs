@@ -194,6 +194,12 @@ public sealed class SessionCoordinator : IDisposable
         }
     }
 
+    public void ApplySoloRules(TrapTuning traps)
+    {
+        Traps = traps;
+        StateChanged?.Invoke();
+    }
+
     public bool ZTargetHold
     {
         get => _zTargetHold;

@@ -320,7 +320,7 @@ public sealed class MapTabTests : IDisposable
     public void TurningTheMapOffHidesItsTabAndLeavesIt()
     {
         var settings = new OotMM.Launcher.Models.UiSettings();
-        var runtime = RuntimeViewModel.CreatePreview(settings, () => { }, _ => { }, _ => { }, 1.0);
+        var runtime = RuntimeViewModel.CreatePreview(settings, new SessionRulesViewModel(settings, () => false, () => null), () => { }, _ => { }, _ => { }, 1.0);
         Assert.True(runtime.ShowMapTab);
         runtime.SelectedTabIndex = 5;
         Assert.Same(runtime.Map, runtime.CurrentTab);

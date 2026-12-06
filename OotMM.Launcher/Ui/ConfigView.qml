@@ -6,7 +6,6 @@ Item {
     id: view
 
     property var vm
-    readonly property var trapsVm: vm ? vm.traps : null
 
     Flickable {
         anchors.fill: parent
@@ -175,182 +174,140 @@ Item {
                 }
             }
 
-            Flow {
-                id: rules
-                readonly property bool setsRules: !view.vm.showMultiworld || view.vm.hostRelay
+            Rectangle {
+                id: session
+                readonly property var rules: view.vm.rules
+                readonly property int rev: rules.revision
+                readonly property bool multi: !rules.isSolo
                 Layout.fillWidth: true
-                spacing: 8
+                implicitHeight: sessionColumn.implicitHeight + 28
+                radius: 8
+                color: theme.panel
+                border.width: 1
+                border.color: theme.alpha(theme.accent, 0.3)
 
-                PixelIcon {
-                    visible: view.vm.showMultiworld
-                    name: "MoonsTear"
-                    width: 28
-                    height: 28
-                }
+                ColumnLayout {
+                    id: sessionColumn
+                    x: 16
+                    y: 14
+                    width: parent.width - 32
+                    spacing: 10
 
-                Chip {
-                    visible: view.vm.showMultiworld
-                    text: (view.vm.hostRelay ? "Hosting on port " + view.vm.relayPort
-                                             : "Joining " + (view.vm.multiworldAddress.length > 0 ? view.vm.multiworldAddress : "a relay")) + "  ✎"
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 500
-                    ToolTip.text: "Change whether this machine hosts the relay, and its port or address."
-                    onClicked: relay.open()
-                }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
 
-                Chip {
-                    visible: view.vm.showMultiworld
-                    text: (view.vm.playerName.length > 0 ? view.vm.playerName : "Set player name") + "  ✎"
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 500
-                    ToolTip.text: "The name other players see for you."
-                    onClicked: relay.open()
-                }
+                        PixelIcon {
+                            name: "MoonsTear"
+                            Layout.preferredWidth: 28
+                            Layout.preferredHeight: 28
+                        }
 
-                Chip {
-                    visible: view.vm.showMultiworld && view.vm.hostRelay
-                    text: "PvP"
-                    lit: view.vm.hostPvp
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 500
-                    ToolTip.text: "Server rule: players in different teams can fight. Shields block, heavy attacks knock down, and fire, ice and light arrows burn, freeze and shock."
-                    onClicked: view.vm.hostPvp = !view.vm.hostPvp
-                }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 1
 
-                Chip {
-                    readonly property var steps: [50, 100, 150, 200, 300]
-                    visible: view.vm.showMultiworld && view.vm.hostRelay && view.vm.hostPvp
-                    text: "PvP damage: " + view.vm.hostPvpDamage + "%"
-                    lit: view.vm.hostPvpDamage !== 100
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 500
-                    ToolTip.text: "Server rule: how hard PvP hits land. At 100% a Master Sword slash costs one heart. Click to change."
-                    onClicked: {
-                        const next = steps.findIndex(step => step > view.vm.hostPvpDamage)
-                        view.vm.hostPvpDamage = steps[next < 0 ? 0 : next]
+                            Text {
+                                text: session.multi ? session.rules.connectionStatus : "Solo game"
+                                color: theme.accentBright
+                                font.family: theme.font
+                                font.pixelSize: 15
+                                font.weight: Font.DemiBold
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
+                                text: session.multi
+                                      ? (session.rules.playerName.length > 0 ? "Playing as " + session.rules.playerName : "No player name set")
+                                      : "These rules apply to games you play solo on this launcher."
+                                color: theme.dim
+                                font.family: theme.font
+                                font.pixelSize: 12
+                            }
+                        }
+
+                        LinkButton {
+                            visible: session.multi
+                            text: "Connection…"
+                            onClicked: rulesPopup.show("connection")
+                        }
                     }
-                }
 
-                Chip {
-                    visible: view.vm.showMultiworld && view.vm.hostRelay
-                    text: "Friendly fire"
-                    lit: view.vm.hostFriendlyFire
-                    enabled: view.vm.hostPvp
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 500
-                    ToolTip.text: view.vm.hostPvp ? "Server rule: PvP also hits teammates." : "Turn on PvP first."
-                    onClicked: view.vm.hostFriendlyFire = !view.vm.hostFriendlyFire
-                }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
 
-                Chip {
-                    id: trackerChip
-                    readonly property var names: ["Off", "Current area", "Area, then game", "Nothing, then area",
-                                                  "Nothing, then game", "Whole game"]
-                    readonly property var choices: ["Off", "Current area only",
-                                                    "Current area; the whole game after that game's Stone of Agony",
-                                                    "Nothing until that game's Stone of Agony, then current area",
-                                                    "Nothing until that game's Stone of Agony, then the whole game",
-                                                    "The whole game from the start"]
-                    visible: rules.setsRules
-                    text: "Tracker: " + names[view.vm.hostTrackerPreset] + "  ✎"
-                    lit: view.vm.hostTrackerPreset !== 2
-                    ToolTip.visible: hovered && !trackerMenu.visible
-                    ToolTip.delay: 500
-                    ToolTip.text: (view.vm.showMultiworld ? "Server rule: which" : "Which") + " checks the tracker lists. " + choices[view.vm.hostTrackerPreset] + "."
-                    onClicked: trackerMenu.popup(trackerChip, 0, trackerChip.height)
+                        Text {
+                            text: session.rules.isPlayer ? "Rules set by the host" : "Session rules"
+                            color: theme.accentBright
+                            font.family: theme.font
+                            font.pixelSize: 14
+                            font.weight: Font.DemiBold
+                        }
 
-                    RulePicker {
-                        id: trackerMenu
-                        choices: trackerChip.choices
-                        current: view.vm.hostTrackerPreset
-                        onPicked: index => view.vm.hostTrackerPreset = index
+                        Text {
+                            Layout.fillWidth: true
+                            elide: Text.ElideRight
+                            text: session.rules.isPlayer ? "You can view them from the Session tab once connected."
+                                : session.rev >= 0 && session.rules.changedCount > 0 ? session.rules.changedCount + " changed from default"
+                                : "All defaults"
+                            color: theme.dim
+                            font.family: theme.font
+                            font.pixelSize: 12
+                        }
+
+                        GoldButton {
+                            visible: !session.rules.isPlayer
+                            filled: true
+                            text: "Edit rules"
+                            onClicked: rulesPopup.show("tracker")
+                        }
                     }
-                }
 
-                Chip {
-                    id: checkInfoChip
-                    readonly property var names: ["Off", "Gossip hints", "Hints, then the stone", "After the stone", "Always"]
-                    readonly property var choices: ["Off", "Gossip hints only",
-                                                    "Gossip hints, then contents filters after that game's Stone of Agony",
-                                                    "Contents filters after that game's Stone of Agony",
-                                                    "Contents filters always"]
-                    visible: rules.setsRules
-                    text: "Check info: " + names[view.vm.hostCheckInfo] + "  ✎"
-                    lit: view.vm.hostCheckInfo !== 1
-                    ToolTip.visible: hovered && !checkInfoMenu.visible
-                    ToolTip.delay: 500
-                    ToolTip.text: (view.vm.showMultiworld ? "Server rule: what" : "What") + " the tracker tells about what checks hold. " + choices[view.vm.hostCheckInfo] + "."
-                    onClicked: checkInfoMenu.popup(checkInfoChip, 0, checkInfoChip.height)
+                    GridLayout {
+                        Layout.fillWidth: true
+                        visible: !session.rules.isPlayer
+                        columns: 2
+                        columnSpacing: 18
+                        rowSpacing: 6
 
-                    RulePicker {
-                        id: checkInfoMenu
-                        choices: checkInfoChip.choices
-                        current: view.vm.hostCheckInfo
-                        onPicked: index => view.vm.hostCheckInfo = index
+                        Repeater {
+                            model: session.rev >= 0 ? session.rules.summaryCount : 0
+
+                            delegate: RowLayout {
+                                id: summaryRow
+                                required property int index
+                                readonly property string key: session.rev >= 0 ? session.rules.summaryKey(index) : ""
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 1
+                                spacing: 8
+
+                                Text {
+                                    Layout.preferredWidth: 96
+                                    text: summaryRow.key.length > 0 ? session.rules.summaryLabel(summaryRow.key) : ""
+                                    color: theme.dim
+                                    font.family: theme.font
+                                    font.pixelSize: 13
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideRight
+                                    text: session.rev >= 0 && summaryRow.key.length > 0 ? session.rules.summaryValue(summaryRow.key) : ""
+                                    color: session.rev >= 0 && summaryRow.key.length > 0 && session.rules.summaryChanged(summaryRow.key) ? theme.accentBright : theme.text
+                                    font.family: theme.font
+                                    font.pixelSize: 13
+                                    ToolTip.visible: summaryHover.hovered && truncated
+                                    ToolTip.text: text
+
+                                    HoverHandler {
+                                        id: summaryHover
+                                    }
+                                }
+                            }
+                        }
                     }
-                }
-
-                Chip {
-                    visible: view.vm.showMultiworld && view.vm.hostRelay && (view.vm.hostCheckInfo === 1 || view.vm.hostCheckInfo === 2)
-                    text: "Shared hints"
-                    lit: view.vm.hostCrossWorldHints
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 500
-                    ToolTip.text: "Server rule: a gossip hint about another player's world is also given to that player, now or when they next join."
-                    onClicked: view.vm.hostCrossWorldHints = !view.vm.hostCrossWorldHints
-                }
-
-                Chip {
-                    visible: view.vm.showMultiworld && view.vm.hostRelay
-                    text: "Entrance map"
-                    lit: view.vm.hostEntranceMap
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 500
-                    ToolTip.text: "Server rule: players may use the Map tab, which marks each shuffled entrance once they have gone through it. Turn off to make everyone remember their own routes."
-                    onClicked: view.vm.hostEntranceMap = !view.vm.hostEntranceMap
-                }
-
-                Chip {
-                    visible: view.vm.showMultiworld && view.vm.hostRelay
-                    text: "Hints"
-                    lit: view.vm.hostHints
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 500
-                    ToolTip.text: "Server rule: players may turn on hint buttons in the tracker, which show what a check requires. Turn off to keep everyone working it out themselves."
-                    onClicked: view.vm.hostHints = !view.vm.hostHints
-                }
-
-                Chip {
-                    visible: view.vm.showMultiworld && view.vm.hostRelay
-                    text: ["Death link: Off", "Death link: Team", "Death link: Global"][view.vm.hostDeathLink]
-                    lit: view.vm.hostDeathLink !== 0
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 500
-                    ToolTip.text: ["Server rule: players never die because someone else died. Click for Team.",
-                                   "Server rule: teammates die together. Click for Global.",
-                                   "Server rule: when any player dies, everyone dies. Click for Off."][view.vm.hostDeathLink]
-                    onClicked: view.vm.hostDeathLink = (view.vm.hostDeathLink + 1) % 3
-                }
-
-                Chip {
-                    visible: rules.setsRules
-                    text: (view.trapsVm ? view.trapsVm.summary : "Traps") + "  ✎"
-                    lit: !!(view.trapsVm && !view.trapsVm.isOriginal)
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 500
-                    ToolTip.text: view.vm.showMultiworld ? "Server rule: how hard traps hit every player in the session."
-                                                         : "How hard traps hit. The defaults are the original values."
-                    onClicked: trapsPopup.open()
-                }
-
-                Text {
-                    visible: view.vm.showMultiworld && !view.vm.hostRelay
-                    height: 28
-                    verticalAlignment: Text.AlignVCenter
-                    text: "Rules are set by the host"
-                    color: theme.dim
-                    font.family: theme.font
-                    font.pixelSize: 12
                 }
             }
 
@@ -484,14 +441,9 @@ Item {
         config: view.vm
     }
 
-    RelayPopup {
-        id: relay
+    SessionRulesPopup {
+        id: rulesPopup
+        rules: view.vm.rules
         config: view.vm
-    }
-
-    TrapsPopup {
-        id: trapsPopup
-        traps: view.trapsVm
-        shared: view.vm.showMultiworld
     }
 }

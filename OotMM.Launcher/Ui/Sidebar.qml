@@ -285,7 +285,10 @@ Item {
 
     Component {
         id: sessionTab
-        SessionTab { vm: side.vm.sessionTab }
+        SessionTab {
+            vm: side.vm.sessionTab
+            rules: side.vm.rules
+        }
     }
 
     Component {

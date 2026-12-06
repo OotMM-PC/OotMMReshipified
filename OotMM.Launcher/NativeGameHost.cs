@@ -14,8 +14,11 @@ internal sealed class NativeGameHost
     private const uint SwpNoZOrder = 0x0004;
     private const uint SwpNoActivate = 0x0010;
     private const uint GwOwner = 4;
+    private const int SwHide = 0;
+    private const int SwShowNoActivate = 4;
 
     private nint _handle;
+    private bool _hidden;
 
     public nint Place(int x, int y, int width, int height)
     {
@@ -33,13 +36,24 @@ internal sealed class NativeGameHost
             }
 
             _handle = CreateWindowExW(0, "STATIC", "",
-                WsChild | WsVisible | WsClipSiblings | WsClipChildren | SsBlackRect,
+                WsChild | (_hidden ? 0 : WsVisible) | WsClipSiblings | WsClipChildren | SsBlackRect,
                 x, y, Math.Max(1, width), Math.Max(1, height), parent, 0, 0, 0);
             return _handle;
         }
 
         SetWindowPos(_handle, 0, x, y, Math.Max(1, width), Math.Max(1, height), SwpNoZOrder | SwpNoActivate);
         return _handle;
+    }
+
+    public bool Hidden => _hidden;
+
+    public void SetHidden(bool hidden)
+    {
+        _hidden = hidden;
+        if (_handle != 0 && IsWindow(_handle))
+        {
+            ShowWindow(_handle, hidden ? SwHide : SwShowNoActivate);
+        }
     }
 
     public void Destroy()
@@ -50,6 +64,7 @@ internal sealed class NativeGameHost
         }
 
         _handle = 0;
+        _hidden = false;
     }
 
     private static nint FindLauncherWindow()
@@ -108,6 +123,9 @@ internal sealed class NativeGameHost
 
     [DllImport("user32.dll")]
     private static extern bool IsWindowVisible(nint hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(nint hwnd, int command);
 
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(nint hwnd, nint insertAfter, int x, int y, int cx, int cy, uint flags);

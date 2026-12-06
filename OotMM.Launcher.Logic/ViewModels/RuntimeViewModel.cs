@@ -38,9 +38,11 @@ public sealed class RuntimeViewModel : ViewModelBase
         Action<int> setTheme,
         Action<double> setUiScale,
         double currentUiScale,
-        SessionTabViewModel sessionTab)
+        SessionTabViewModel sessionTab,
+        SessionRulesViewModel rules)
     {
         _settings = settings;
+        Rules = rules;
         IsPreview = isPreview;
         _showSidebar = settings.ShowSidebar;
 
@@ -83,13 +85,14 @@ public sealed class RuntimeViewModel : ViewModelBase
 
     public static RuntimeViewModel CreatePreview(
         UiSettings settings,
+        SessionRulesViewModel rules,
         Action backToConfig,
         Action<int> setTheme,
         Action<double> setUiScale,
         double currentUiScale)
     {
         var vm = new RuntimeViewModel(settings, true, backToConfig, setTheme, setUiScale,
-                                      currentUiScale, new SessionTabViewModel());
+                                      currentUiScale, new SessionTabViewModel(), rules);
         vm.Tracker.LoadSampleData();
         vm.Log.LoadSampleData();
         vm.Progress.LoadSampleData();
@@ -100,6 +103,7 @@ public sealed class RuntimeViewModel : ViewModelBase
     public static RuntimeViewModel CreateLive(
         UiSettings settings,
         SessionCoordinator coordinator,
+        SessionRulesViewModel rules,
         Action<int> setTheme,
         Action<double> setUiScale,
         double currentUiScale)
@@ -110,7 +114,7 @@ public sealed class RuntimeViewModel : ViewModelBase
             () => coordinator.ResetSeedProgress());
         var vm = new RuntimeViewModel(settings, false,
                                       () => coordinator.EndSession("Session ended by the player."),
-                                      setTheme, setUiScale, currentUiScale, sessionTab)
+                                      setTheme, setUiScale, currentUiScale, sessionTab, rules)
         {
             _coordinator = coordinator,
             ActiveGame = coordinator.ActiveGame,
@@ -123,7 +127,7 @@ public sealed class RuntimeViewModel : ViewModelBase
         coordinator.PotRolling = settings.PotRolling;
         coordinator.SteadyDeityBeams = settings.SteadyDeityBeams;
         coordinator.StopTransformSlide = settings.StopTransformSlide;
-        coordinator.Traps = settings.Traps;
+        coordinator.Traps = settings.ToRelayRules().Traps;
         vm.Tracker.ForceUnlockSender = coordinator.ForceUnlock;
         vm.Tracker.FoolishMarker = coordinator.MarkFoolish;
         vm.Map.Attach(coordinator.EntranceMap);
@@ -188,6 +192,7 @@ public sealed class RuntimeViewModel : ViewModelBase
     public TrackerTabViewModel Tracker { get; }
     public LogTabViewModel Log { get; }
     public SessionTabViewModel SessionTab { get; }
+    public SessionRulesViewModel Rules { get; }
     public OptionsTabViewModel Options { get; }
     public ProgressTabViewModel Progress { get; }
     public MapTabViewModel Map { get; }

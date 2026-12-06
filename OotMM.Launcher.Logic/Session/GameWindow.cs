@@ -40,7 +40,7 @@ public static class GameWindow
 
     public static bool CursorOverWindow(nint window)
     {
-        if (!IsAlive(window) || !GetCursorPos(out var point)
+        if (!IsAlive(window) || !IsWindowVisible(window) || !GetCursorPos(out var point)
             || !ScreenToClient(window, ref point) || !GetClientRect(window, out var rect))
         {
             return false;
@@ -112,6 +112,9 @@ public static class GameWindow
 
     [DllImport("user32.dll")]
     private static extern bool IsWindow(nint hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(nint hwnd);
 
     private struct Rect
     {

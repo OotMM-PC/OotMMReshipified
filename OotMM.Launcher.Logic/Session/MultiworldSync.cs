@@ -112,6 +112,25 @@ public sealed class MultiworldSync : IDisposable
 
     public event Action? RulesChanged;
 
+    public RelayRules? ReceivedRules => TrackerPreset is { } tracker && CheckInfo is { } info
+        ? new RelayRules
+        {
+            Pvp = Pvp,
+            FriendlyFire = FriendlyFire,
+            PvpDamagePercent = PvpDamagePercent,
+            DeathLink = DeathLink,
+            TimerEnabled = TimerEnabled,
+            TimerMinPercent = TimerMin,
+            TimerMaxPercent = TimerMax,
+            Tracker = tracker,
+            CheckInfo = info,
+            EntranceMap = EntranceMap ?? true,
+            Hints = Hints ?? true,
+            CrossWorldHints = CrossWorldHints ?? false,
+            Traps = Traps.Normalized(),
+        }
+        : null;
+
     private void ReadTrackerRules(string line)
     {
         var preset = TrackerPresets.FromMetaLine(line);

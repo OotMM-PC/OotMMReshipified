@@ -6,7 +6,8 @@ Button {
 
     property color tint: theme.accent
     property bool danger: false
-    property color labelColor: danger ? theme.error : theme.text
+    property bool filled: false
+    property color labelColor: filled ? theme.accentInk : danger ? theme.error : theme.text
     property string tip: ""
 
     implicitHeight: 34
@@ -30,7 +31,9 @@ Button {
 
     background: Rectangle {
         radius: 6
-        color: control.down ? theme.alpha(control.tint, 0.22)
+        color: control.filled ? (!control.enabled ? theme.alpha(control.tint, 0.25)
+                                 : control.hovered ? theme.accentBright : control.tint)
+             : control.down ? theme.alpha(control.tint, 0.22)
              : control.hovered ? theme.alpha(control.tint, 0.12) : theme.raised
         border.width: 1
         border.color: !control.enabled ? theme.alpha(control.tint, 0.15)

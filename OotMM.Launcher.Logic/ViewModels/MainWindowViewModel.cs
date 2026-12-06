@@ -12,7 +12,11 @@ public sealed class MainWindowViewModel : ViewModelBase
     private RuntimeViewModel? _runtime;
     private SessionCoordinator? _coordinator;
     private double _uiScale;
-    private bool _relayStarted;
+    private OotMM.Core.Relay.RelayEngine? _relayEngine;
+    private CancellationTokenSource? _relayStop;
+    private Thread? _relayThread;
+    private ushort _relayPort;
+    private ushort _relayFailedPort;
     private bool _accentIsViolet;
     private RuntimeViewModel? _lastRuntime;
     private bool _isRuntime;
@@ -21,12 +25,15 @@ public sealed class MainWindowViewModel : ViewModelBase
     {
         _settings = settings;
         _uiScale = Math.Clamp(settings.UiScale, 0.75, 1.5);
-        Config = new ConfigViewModel(settings, picker, ShowRuntimePreview, StartSession);
+        Rules = new SessionRulesViewModel(settings, () => Config?.ShowMultiworld == true, () => _relayEngine);
+        Config = new ConfigViewModel(settings, picker, ShowRuntimePreview, StartSession, Rules);
         _currentViewModel = Config;
         ApplyAccent();
     }
 
     public ConfigViewModel Config { get; }
+
+    public SessionRulesViewModel Rules { get; }
 
     public ViewModelBase CurrentViewModel
     {
@@ -102,11 +109,11 @@ public sealed class MainWindowViewModel : ViewModelBase
             var (host, port) = ResolveRelayEndpoint();
             if (_settings.HostRelay)
             {
-                StartHostedRelay(port);
+                StartHostedRelay(port, retryFailed: true);
             }
 
             multiworld = new MultiworldSync(session, host, port, _settings.PlayerName);
-            multiworld.AutoHostWanted += () => StartHostedRelay(port);
+            multiworld.AutoHostWanted += () => StartHostedRelay(port, retryFailed: false);
             modelSync = ModelSyncCoordinator.Create(
                 session, _settings, multiworld.SendModelLine, () => multiworld.RemoteSlots);
         }
@@ -121,8 +128,10 @@ public sealed class MainWindowViewModel : ViewModelBase
         };
         _coordinator.Ended += EndSessionToConfig;
         _coordinator.StateChanged += ApplyAccent;
+        _coordinator.StateChanged += Rules.Refresh;
 
-        _runtime = RuntimeViewModel.CreateLive(_settings, _coordinator, SetTheme, SetUiScale, UiScale);
+        Rules.BindSession(_coordinator, HostsSession);
+        _runtime = RuntimeViewModel.CreateLive(_settings, _coordinator, Rules, SetTheme, SetUiScale, UiScale);
 
         var started = false;
         var coordinator = _coordinator;
@@ -149,7 +158,7 @@ public sealed class MainWindowViewModel : ViewModelBase
             _runtime.Log.Add(DateTime.Now.ToString("HH:mm"),
                 $"Multiworld: player {seed.PlayerId} → {host}:{port} (protocol v4); "
                 + multiworld.ResumeSummary, isRemote: true);
-            if (_relayStarted)
+            if (_relayEngine is not null && _relayPort == port)
             {
                 _runtime.Log.Add(DateTime.Now.ToString("HH:mm"),
                     $"Hosting the relay on port {port}.", isRemote: true);
@@ -160,30 +169,65 @@ public sealed class MainWindowViewModel : ViewModelBase
         CurrentViewModel = _runtime;
     }
 
-    private void StartHostedRelay(ushort port)
+    private void StartHostedRelay(ushort port, bool retryFailed)
     {
-        if (_relayStarted)
+        if (!retryFailed && _relayFailedPort == port)
         {
             return;
         }
 
-        _relayStarted = true;
-        var storeDir = Path.Combine(AppContext.BaseDirectory, "world_state");
-        var rules = new OotMM.Core.Relay.RelayRules
+        if (_relayEngine is { } current && _relayThread is { IsAlive: true })
         {
-            Pvp = _settings.EnablePvp,
-            FriendlyFire = _settings.EnablePvp && _settings.EnableFriendlyFire,
-            PvpDamagePercent = _settings.PvpDamagePercent,
-            DeathLink = _settings.DeathLink,
-            Tracker = _settings.HostTrackerPreset,
-            CheckInfo = _settings.HostCheckInfo,
-            EntranceMap = _settings.HostEntranceMap,
-            Hints = _settings.HostHints,
-            CrossWorldHints = _settings.HostCrossWorldHints,
-            Traps = _settings.Traps.Normalized(),
-        };
-        var engine = new OotMM.Core.Relay.RelayEngine(storeDir, rules);
-        new Thread(() => engine.Run(port, CancellationToken.None)) { IsBackground = true }.Start();
+            if (_relayPort == port)
+            {
+                current.SubmitRules(_settings.ToRelayRules());
+                return;
+            }
+
+            _relayStop!.Cancel();
+            if (!_relayThread.Join(TimeSpan.FromSeconds(3)))
+            {
+                var stuckPort = _relayPort;
+                UiScheduler.Post(() => _runtime?.Log.Add(DateTime.Now.ToString("HH:mm"),
+                    $"The relay on port {stuckPort} did not stop, so port {port} cannot be hosted yet.", isRemote: true));
+                return;
+            }
+        }
+
+        _relayStop?.Dispose();
+        _relayFailedPort = 0;
+
+        var storeDir = Path.Combine(AppContext.BaseDirectory, "world_state");
+        var engine = new OotMM.Core.Relay.RelayEngine(storeDir, _settings.ToRelayRules());
+        var stop = new CancellationTokenSource();
+        var thread = new Thread(() =>
+        {
+            if (engine.Run(port, stop.Token) != 0)
+            {
+                UiScheduler.Post(() =>
+                {
+                    if (_relayEngine == engine)
+                    {
+                        _relayFailedPort = port;
+                        _runtime?.Log.Add(DateTime.Now.ToString("HH:mm"),
+                            $"The relay could not start on port {port}. Another program may be using it.", isRemote: true);
+                        Rules.Refresh();
+                    }
+                });
+            }
+        }) { IsBackground = true };
+        _relayEngine = engine;
+        _relayStop = stop;
+        _relayThread = thread;
+        _relayPort = port;
+        thread.Start();
+    }
+
+    private bool HostsSession()
+    {
+        var (host, port) = ResolveRelayEndpoint();
+        return _relayEngine is { Running: true } engine && engine.BoundPort == port
+               && host is "127.0.0.1" or "localhost" or "::1";
     }
 
     private (string Host, ushort Port) ResolveRelayEndpoint()
@@ -207,6 +251,11 @@ public sealed class MainWindowViewModel : ViewModelBase
 
     private void EndSessionToConfig(string reason)
     {
+        if (_coordinator is { } ended)
+        {
+            Rules.UnbindSession(ended);
+        }
+
         _coordinator?.Dispose();
         _coordinator = null;
         _runtime = null;
@@ -217,7 +266,7 @@ public sealed class MainWindowViewModel : ViewModelBase
 
     private void ShowRuntimePreview()
     {
-        _runtime = RuntimeViewModel.CreatePreview(_settings, BackToConfig, SetTheme, SetUiScale, UiScale);
+        _runtime = RuntimeViewModel.CreatePreview(_settings, Rules, BackToConfig, SetTheme, SetUiScale, UiScale);
         Config.IsActive = false;
         CurrentViewModel = _runtime;
     }

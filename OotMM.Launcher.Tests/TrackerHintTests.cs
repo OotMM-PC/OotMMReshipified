@@ -9,7 +9,7 @@ public sealed class TrackerHintTests
     public void HintButtonsStartOffAndFollowTheQualityOfLifeToggle()
     {
         var settings = new OotMM.Launcher.Models.UiSettings();
-        var runtime = RuntimeViewModel.CreatePreview(settings, () => { }, _ => { }, _ => { }, 1.0);
+        var runtime = RuntimeViewModel.CreatePreview(settings, new SessionRulesViewModel(settings, () => false, () => null), () => { }, _ => { }, _ => { }, 1.0);
         Assert.False(runtime.Tracker.ShowHints);
 
         runtime.Options.HintButton = true;

@@ -18,12 +18,6 @@ public sealed class TrapSettingsViewModel : ViewModelBase
         _changed = changed;
     }
 
-    internal TrapTuning Current => _traps;
-
-    public bool IsOriginal => _traps.IsOriginal;
-
-    public string Summary => _traps.IsOriginal ? "Traps: original" : "Traps: custom";
-
     public int IceBreakoutPercent
     {
         get => _traps.IceBreakoutPercent;
@@ -93,17 +87,6 @@ public sealed class TrapSettingsViewModel : ViewModelBase
 
     public string KnockbackError => _knockbackError;
 
-    public void Reset()
-    {
-        _traps = new TrapTuning().Normalized();
-        _knockbackText = _traps.Knockback;
-        _knockbackError = "";
-        RaiseTraps();
-        _changed(_traps);
-    }
-
-    public void Commit() => _changed(_traps);
-
     private void EditTraps(Action<TrapTuning> edit)
     {
         var next = new TrapTuning
@@ -126,13 +109,9 @@ public sealed class TrapSettingsViewModel : ViewModelBase
             return;
         }
 
-        var knockbackChanged = next.Knockback != _traps.Knockback;
         _traps = next;
         RaiseTraps();
-        if (knockbackChanged)
-        {
-            _changed(_traps);
-        }
+        _changed(_traps);
     }
 
     private void RaiseTraps()
@@ -142,7 +121,7 @@ public sealed class TrapSettingsViewModel : ViewModelBase
                      nameof(IceBreakoutPercent), nameof(IceDamagePercent), nameof(FireDamagePercent), nameof(FireSeconds),
                      nameof(ShockDamagePercent), nameof(ShockSeconds), nameof(IceBreakoutText), nameof(IceDamageText),
                      nameof(FireDamageText), nameof(FireSecondsText), nameof(ShockDamageText), nameof(ShockSecondsText),
-                     nameof(KnockbackText), nameof(KnockbackError), nameof(IsOriginal), nameof(Summary),
+                     nameof(KnockbackText), nameof(KnockbackError),
                  })
         {
             Raise(name);

@@ -69,6 +69,8 @@ public sealed class TrapTuning
         }
     }
 
+    public bool SameAs(TrapTuning other) => ToMetaJson() == other.ToMetaJson();
+
     public string ToMetaJson()
     {
         var traps = Normalized();

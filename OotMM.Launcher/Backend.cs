@@ -44,7 +44,7 @@ public sealed class Backend : INotifyPropertyChanged
 
     public void SetTextFieldFocus(bool focused)
     {
-        if (Main.IsRuntime)
+        if (Main.IsRuntime && !_gameHost.Hidden)
         {
             Main.Runtime?.SetLauncherKeyboard(focused);
         }
@@ -64,6 +64,15 @@ public sealed class Backend : INotifyPropertyChanged
         {
             _hostedRuntime = runtime;
             runtime.NotifyGameHostCreated(handle);
+        }
+    }
+
+    public void SetGameHidden(bool hidden)
+    {
+        _gameHost.SetHidden(hidden);
+        if (Main.IsRuntime)
+        {
+            Main.Runtime?.SetLauncherKeyboard(hidden);
         }
     }
 

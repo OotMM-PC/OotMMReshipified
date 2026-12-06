@@ -22,15 +22,6 @@ public sealed class ConfigViewModel : ViewModelBase
     private string _seedError = "";
     private bool _hostRelay;
     private int _relayPort;
-    private bool _hostPvp;
-    private bool _hostFriendlyFire;
-    private int _hostPvpDamage = OotMM.Core.Relay.RelayRules.DefaultPvpDamagePercent;
-    private int _hostDeathLink;
-    private int _hostTrackerPreset = (int)OotMM.Core.Relay.TrackerPreset.AreaThenGame;
-    private int _hostCheckInfo = (int)OotMM.Core.Relay.CheckInfo.Hints;
-    private bool _hostEntranceMap = true;
-    private bool _hostHints = true;
-    private bool _hostCrossWorldHints;
     private string _multiworldAddress = "";
     private string _playerName = "";
     private string _statusMessage = "";
@@ -41,35 +32,21 @@ public sealed class ConfigViewModel : ViewModelBase
     private Task<OotmmAssetBuildResult>? _assetBuildTask;
 
     public ConfigViewModel(UiSettings settings, IFilePicker picker, Action previewRuntime,
-                           Action<Seed, string, string, string> startSession)
+                           Action<Seed, string, string, string> startSession, SessionRulesViewModel rules)
     {
         _settings = settings;
+        Rules = rules;
         _previewRuntime = previewRuntime;
         _startSession = startSession;
 
         _picker = picker;
         OotCard = new GameCardViewModel(isOot: true, picker, FormChanged);
         MmCard = new GameCardViewModel(isOot: false, picker, FormChanged);
-        Traps = new TrapSettingsViewModel(settings.Traps, traps =>
-        {
-            _settings.Traps = traps;
-            Raise(nameof(Traps));
-            FormChanged();
-        });
 
         _restoring = true;
         _seedPath = settings.SeedPath;
         _hostRelay = settings.HostRelay;
         _relayPort = settings.RelayPort;
-        _hostPvp = settings.EnablePvp;
-        _hostFriendlyFire = settings.EnablePvp && settings.EnableFriendlyFire;
-        _hostPvpDamage = OotMM.Core.Relay.PvpDamage.Clamp(settings.PvpDamagePercent);
-        _hostDeathLink = (int)settings.DeathLink;
-        _hostTrackerPreset = (int)settings.HostTrackerPreset;
-        _hostCheckInfo = (int)settings.HostCheckInfo;
-        _hostEntranceMap = settings.HostEntranceMap;
-        _hostHints = settings.HostHints;
-        _hostCrossWorldHints = settings.HostCrossWorldHints;
         MmCard.PortAdultModel = settings.PortOotAdultModel;
         MmCard.PortChildModel = settings.PortOotChildModel;
         _multiworldAddress = settings.MultiworldAddress;
@@ -94,7 +71,7 @@ public sealed class ConfigViewModel : ViewModelBase
 
     public GameCardViewModel OotCard { get; }
     public GameCardViewModel MmCard { get; }
-    public TrapSettingsViewModel Traps { get; }
+    public SessionRulesViewModel Rules { get; }
 
     public void BrowseSeed() => _ = BrowseSeedAsync(_picker);
 
@@ -247,121 +224,6 @@ public sealed class ConfigViewModel : ViewModelBase
         }
     }
 
-    public bool HostPvp
-    {
-        get => _hostPvp;
-        set
-        {
-            if (Set(ref _hostPvp, value))
-            {
-                if (!value)
-                {
-                    HostFriendlyFire = false;
-                }
-
-                FormChanged();
-            }
-        }
-    }
-
-    public bool HostFriendlyFire
-    {
-        get => _hostFriendlyFire;
-        set
-        {
-            if (Set(ref _hostFriendlyFire, value && _hostPvp))
-            {
-                FormChanged();
-            }
-        }
-    }
-
-    public int HostPvpDamage
-    {
-        get => _hostPvpDamage;
-        set
-        {
-            if (Set(ref _hostPvpDamage, OotMM.Core.Relay.PvpDamage.Clamp(value)))
-            {
-                FormChanged();
-            }
-        }
-    }
-
-    /// <summary>The session's tracker preset, as a <see cref="OotMM.Core.Relay.TrackerPreset"/> index.</summary>
-    public int HostTrackerPreset
-    {
-        get => _hostTrackerPreset;
-        set
-        {
-            if (Enum.IsDefined((OotMM.Core.Relay.TrackerPreset)value) && Set(ref _hostTrackerPreset, value))
-            {
-                FormChanged();
-            }
-        }
-    }
-
-    /// <summary>What the session's tracker tells about check contents, as a <see cref="OotMM.Core.Relay.CheckInfo"/> index.</summary>
-    public int HostCheckInfo
-    {
-        get => _hostCheckInfo;
-        set
-        {
-            if (Enum.IsDefined((OotMM.Core.Relay.CheckInfo)value) && Set(ref _hostCheckInfo, value))
-            {
-                FormChanged();
-            }
-        }
-    }
-
-    public bool HostEntranceMap
-    {
-        get => _hostEntranceMap;
-        set
-        {
-            if (Set(ref _hostEntranceMap, value))
-            {
-                FormChanged();
-            }
-        }
-    }
-
-    public bool HostHints
-    {
-        get => _hostHints;
-        set
-        {
-            if (Set(ref _hostHints, value))
-            {
-                FormChanged();
-            }
-        }
-    }
-
-    public bool HostCrossWorldHints
-    {
-        get => _hostCrossWorldHints;
-        set
-        {
-            if (Set(ref _hostCrossWorldHints, value))
-            {
-                FormChanged();
-            }
-        }
-    }
-
-    public int HostDeathLink
-    {
-        get => _hostDeathLink;
-        set
-        {
-            if (Set(ref _hostDeathLink, value))
-            {
-                FormChanged();
-            }
-        }
-    }
-
     public string MultiworldAddress
     {
         get => _multiworldAddress;
@@ -458,6 +320,7 @@ public sealed class ConfigViewModel : ViewModelBase
         if (!_restoring)
         {
             SaveToSettings();
+            Rules.Refresh();
         }
     }
 
@@ -817,16 +680,6 @@ public sealed class ConfigViewModel : ViewModelBase
         _settings.MmExePath = MmCard.ExePath;
         _settings.HostRelay = HostRelay;
         _settings.RelayPort = RelayPort;
-        _settings.EnablePvp = HostPvp;
-        _settings.EnableFriendlyFire = HostFriendlyFire;
-        _settings.PvpDamagePercent = HostPvpDamage;
-        _settings.DeathLink = (OotMM.Core.Relay.DeathLinkMode)HostDeathLink;
-        _settings.HostTrackerPreset = (OotMM.Core.Relay.TrackerPreset)HostTrackerPreset;
-        _settings.HostCheckInfo = (OotMM.Core.Relay.CheckInfo)HostCheckInfo;
-        _settings.HostEntranceMap = HostEntranceMap;
-        _settings.HostHints = HostHints;
-        _settings.HostCrossWorldHints = HostCrossWorldHints;
-        _settings.Traps = Traps.Current;
         _settings.PortOotAdultModel = MmCard.PortAdultModel;
         _settings.PortOotChildModel = MmCard.PortChildModel;
         _settings.MultiworldAddress = MultiworldAddress;

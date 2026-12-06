@@ -19,6 +19,32 @@ public sealed record CheckRef(
 
 public sealed record TrackerPlaceScene(Game Game, uint Scene);
 
+public enum GossipHintKind
+{
+    Path,
+    Foolish,
+    ItemExact,
+    ItemRegion,
+    Junk,
+}
+
+/// <summary>A hint region; <see cref="World"/> is the 1-based player whose world it is in.</summary>
+public sealed record GossipHintRegion(string Name, string Text, int World);
+
+public sealed record GossipHintCheck(Game Game, string CheckId, string ItemName);
+
+public sealed record GossipHint(Game StoneGame, uint StoneKey, string Stone, GossipHintKind Kind, string Text)
+{
+    public GossipHintRegion? Region { get; init; }
+
+    public string PathText { get; init; } = "";
+
+    /// <summary>The 1-based world of an item hint's check.</summary>
+    public int CheckWorld { get; init; }
+
+    public IReadOnlyList<GossipHintCheck> Checks { get; init; } = [];
+}
+
 public sealed record TrackerPlace(
     string Id,
     Game Game,

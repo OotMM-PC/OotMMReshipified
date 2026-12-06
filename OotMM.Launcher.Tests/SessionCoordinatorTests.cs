@@ -267,13 +267,15 @@ public sealed class SessionCoordinatorTests
     }
 
     private static OotMM.Core.Session RewardSession(string directory, ushort sourcePlayer = 1,
-                                                    IReadOnlyList<TrackerPlace>? places = null)
+                                                    IReadOnlyList<TrackerPlace>? places = null,
+                                                    IReadOnlyList<GossipHint>? hints = null)
     {
         var seed = new Seed
         {
             Format = Seed.CurrentFormat, GeneratorVersion = Seed.RequiredGeneratorVersion,
             SeedId = "reward-retry",
             Places = places ?? [],
+            GossipHints = hints ?? [],
             Placements =
             [
                 new(new CheckRef(Game.Mm, "MM_REWARD", "Reward", ["MM_REWARD_ALIAS"], null, "npc", null),
@@ -339,6 +341,84 @@ public sealed class SessionCoordinatorTests
         }
     }
 
+    private static readonly GossipHint[] Hints =
+    [
+        new(Game.Oot, 3, "OOT Gossip Kokiri Forest", GossipHintKind.Foolish, "first"),
+        new(Game.Mm, 0x45, "MM Gossip Moon Trial Deku Back", GossipHintKind.Path, "second"),
+    ];
+
+    private static void UseStatePath(OotMM.Core.Session session, string path) =>
+        typeof(OotMM.Core.Session).GetProperty("StatePath")!.SetValue(session, path);
+
+    [Fact]
+    public void ReadHintsAreKeptInReadOrderOnlyOnceSaved()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "ootmm-hints-" + Guid.NewGuid());
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var session = RewardSession(directory, hints: Hints);
+            var statePath = session.StatePath;
+            using (var coordinator = new SessionCoordinator(session, startingGame: Game.Oot))
+            {
+                var blocker = Path.Combine(directory, "blocker");
+                File.WriteAllText(blocker, "file blocks state directory");
+                UseStatePath(session, Path.Combine(blocker, "state.json"));
+                Invoke(coordinator, "HandleHintRead", Game.Mm, 0x45u, 1ul);
+                Assert.Empty(coordinator.ReadHints);
+                Assert.Equal(0, coordinator.HintRevision);
+
+                UseStatePath(session, statePath);
+                Invoke(coordinator, "HandleHintRead", Game.Mm, 0x45u, 2ul);
+                Invoke(coordinator, "HandleHintRead", Game.Oot, 3u, 3ul);
+                Invoke(coordinator, "HandleHintRead", Game.Mm, 0x45u, 4ul);
+                Invoke(coordinator, "HandleHintRead", Game.Oot, 99u, 5ul);
+                Assert.Equal(["second", "first"], coordinator.ReadHints.Select(hint => hint.Text));
+                Assert.Equal(2, coordinator.HintRevision);
+            }
+
+            using var reopened = new SessionCoordinator(session, startingGame: Game.Oot);
+            Invoke(reopened, "SyncCompletedFromState", true);
+            Assert.Equal(["second", "first"], reopened.ReadHints.Select(hint => hint.Text));
+        }
+        finally
+        {
+            Directory.Delete(directory, true);
+        }
+    }
+
+    [Fact]
+    public void FoolishMarksPersistAndRefuseCollectedOrForeignChecks()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "ootmm-foolish-" + Guid.NewGuid());
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var session = RewardSession(directory);
+            using (var coordinator = new SessionCoordinator(session, startingGame: Game.Oot))
+            {
+                Assert.False(coordinator.MarkFoolish("mm:MM_UNKNOWN", true));
+                Assert.True(coordinator.MarkFoolish("MM:MM_REWARD", true));
+                Assert.False(coordinator.MarkFoolish("mm:MM_REWARD", true));
+                Assert.Equal(["mm:MM_REWARD"], coordinator.FoolishMarks);
+            }
+
+            using (var reopened = new SessionCoordinator(session, startingGame: Game.Oot))
+            {
+                Invoke(reopened, "SyncCompletedFromState", true);
+                Assert.Equal(["mm:MM_REWARD"], reopened.FoolishMarks);
+                Assert.True(reopened.MarkFoolish("mm:MM_REWARD", false));
+                Assert.True(reopened.ForceUnlock("mm:MM_REWARD"));
+                Assert.False(reopened.MarkFoolish("mm:MM_REWARD", true));
+                Assert.Empty(reopened.FoolishMarks);
+            }
+        }
+        finally
+        {
+            Directory.Delete(directory, true);
+        }
+    }
+
     [Fact]
     public void SoloResetDropsTheOtherGamesPurchaseVitals()
     {
@@ -346,7 +426,7 @@ public sealed class SessionCoordinatorTests
         Directory.CreateDirectory(directory);
         try
         {
-            var session = RewardSession(directory);
+            var session = RewardSession(directory, hints: Hints);
             foreach (var (property, file) in new[]
                      {
                          ("SessionDir", ""), ("OotInbox", "oot.inbox"), ("OotOutbox", "oot.outbox"),
@@ -363,10 +443,15 @@ public sealed class SessionCoordinatorTests
             }
             using var coordinator = new SessionCoordinator(session, startingGame: Game.Mm);
             Invoke(coordinator, "QueueUnsavedCheck", "mm:MM_REWARD", true);
+            Assert.True(coordinator.MarkFoolish("mm:MM_REWARD", true));
+            Invoke(coordinator, "HandleHintRead", Game.Oot, 3u, 1ul);
+            Assert.Single(coordinator.ReadHints);
 
             Assert.True(coordinator.ResetSeedProgress());
 
             Assert.Empty(UnsavedChecks(coordinator));
+            Assert.Empty(coordinator.FoolishMarks);
+            Assert.Empty(coordinator.ReadHints);
             Assert.All(dropped, name => Assert.False(File.Exists(Path.Combine(directory, name))));
             Assert.True(File.Exists(Path.Combine(directory, "unrelated.json")));
         }

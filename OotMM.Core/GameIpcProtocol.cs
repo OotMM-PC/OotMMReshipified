@@ -55,6 +55,8 @@ public static class GameIpcProtocol
         public const string EndgameReached = "endgameReached";
         public const string EntranceTaken = "entranceTaken";
         public const string EntranceAccepted = "entranceAccepted";
+        public const string HintRead = "hintRead";
+        public const string HintAccepted = "hintAccepted";
         public const string Location = "location";
         public const string LocationCleared = "locationCleared";
     }
@@ -224,18 +226,32 @@ public static class GameIpcProtocol
         });
 
     /// <summary>Reads a game's report that the player left through an entrance, named by its generator id.</summary>
-    public static bool TryParseEntranceTaken(string json, out Game game, out uint source, out ulong serial)
+    public static bool TryParseEntranceTaken(string json, out Game game, out uint source, out ulong serial) =>
+        TryParseKeyedReport(json, MessageType.EntranceTaken, "source", out game, out source, out serial);
+
+    public static string BuildHintAccepted(ulong serial) =>
+        JsonSerializer.Serialize(new
+        {
+            type = MessageType.HintAccepted,
+            serial,
+        });
+
+    public static bool TryParseHintRead(string json, out Game game, out uint stoneKey, out ulong serial) =>
+        TryParseKeyedReport(json, MessageType.HintRead, "stoneKey", out game, out stoneKey, out serial);
+
+    private static bool TryParseKeyedReport(string json, string type, string field, out Game game, out uint value,
+                                            out ulong serial)
     {
         game = Game.Oot;
-        source = 0;
+        value = 0;
         serial = 0;
         try
         {
             using var document = JsonDocument.Parse(json);
             var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object || ReadString(root, "type") != MessageType.EntranceTaken
+            if (root.ValueKind != JsonValueKind.Object || ReadString(root, "type") != type
                 || GameInfo.TryFromSeedTag(ReadString(root, "game")) is not { } parsed
-                || !root.TryGetProperty("source", out var sourceValue) || !sourceValue.TryGetUInt32(out source)
+                || !root.TryGetProperty(field, out var fieldValue) || !fieldValue.TryGetUInt32(out value)
                 || !root.TryGetProperty("serial", out var serialValue) || !serialValue.TryGetUInt64(out serial))
             {
                 return false;

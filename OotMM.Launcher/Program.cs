@@ -1,6 +1,7 @@
 using Qt.Quick;
 
 [assembly: Qt.IgnoreType(typeof(OotMM.Core.Seed), Inherited = true)]
+[assembly: Qt.IgnoreType(typeof(OotMM.Core.GossipHintFacts), Inherited = true)]
 [assembly: Qt.IgnoreType(typeof(OotMM.Launcher.Models.ModInfo), Inherited = true)]
 [assembly: Qt.IgnoreType(typeof(OotMM.Launcher.Session.SessionCoordinator), Inherited = true)]
 

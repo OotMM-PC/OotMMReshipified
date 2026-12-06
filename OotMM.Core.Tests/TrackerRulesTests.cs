@@ -88,9 +88,39 @@ public sealed class TrackerRulesTests
     [InlineData(CheckInfo.Always, false, false, true)]
     [InlineData(CheckInfo.Always, true, true, false)]
     [InlineData(CheckInfo.Stone, true, true, false)]
+    [InlineData(CheckInfo.Hints, true, false, false)]
+    [InlineData(CheckInfo.HintsThenStone, false, false, false)]
+    [InlineData(CheckInfo.HintsThenStone, true, false, true)]
+    [InlineData(CheckInfo.HintsThenStone, true, true, false)]
     public void ContentsFollowCheckInfoTheStoneAndTheSeedsChests(CheckInfo info, bool stone, bool csmcNever,
                                                                  bool usable) =>
         Assert.Equal(usable, TrackerRules.ContentsUsable(info, stone, csmcNever));
+
+    [Theory]
+    [InlineData(CheckInfo.Off, false, false, false)]
+    [InlineData(CheckInfo.Hints, false, false, true)]
+    [InlineData(CheckInfo.Hints, true, false, true)]
+    [InlineData(CheckInfo.HintsThenStone, false, false, true)]
+    [InlineData(CheckInfo.HintsThenStone, true, false, false)]
+    [InlineData(CheckInfo.HintsThenStone, true, true, true)]
+    [InlineData(CheckInfo.Stone, false, false, false)]
+    [InlineData(CheckInfo.Always, true, false, false)]
+    public void HintsShowUntilTheContentsTakeOver(CheckInfo info, bool stone, bool csmcNever, bool hints)
+    {
+        Assert.Equal(hints, TrackerRules.HintsActive(info, stone, csmcNever));
+    }
+
+    [Fact]
+    public void ContentFiltersOnlyCountForRulesThatCanShowContents()
+    {
+        Assert.False(CheckInfos.ContentFilters(CheckInfo.Off));
+        Assert.False(CheckInfos.ContentFilters(CheckInfo.Hints));
+        Assert.True(CheckInfos.ContentFilters(CheckInfo.HintsThenStone));
+        Assert.True(CheckInfos.ContentFilters(CheckInfo.Stone));
+        Assert.True(CheckInfos.ContentFilters(CheckInfo.Always));
+        Assert.Equal(CheckInfo.HintsThenStone,
+                     CheckInfos.FromMetaLine("""{"type":"sessionMeta","checkInfo":"hintsThenStone","contentFilters":true}"""));
+    }
 
     [Fact]
     public void TheUnlockLineNamesWhatTheStoneWouldOpen()
@@ -109,7 +139,7 @@ public sealed class TrackerRulesTests
     [Fact]
     public void OlderServersMapContentsFiltersOntoCheckInfo()
     {
-        Assert.Equal(CheckInfo.Off, CheckInfos.FromMetaLine("""{"type":"sessionMeta","contentFilters":false}"""));
+        Assert.Equal(CheckInfo.Hints, CheckInfos.FromMetaLine("""{"type":"sessionMeta","contentFilters":false}"""));
         Assert.Equal(CheckInfo.Stone, CheckInfos.FromMetaLine("""{"type":"sessionMeta","contentFilters":true}"""));
         Assert.Equal(CheckInfo.Stone, CheckInfos.FromMetaLine("""{"type":"sessionMeta"}"""));
         Assert.Equal(CheckInfo.Always,

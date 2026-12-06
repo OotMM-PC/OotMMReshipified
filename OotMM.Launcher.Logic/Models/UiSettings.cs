@@ -23,19 +23,13 @@ public sealed class UiSettings
     [JsonConverter(typeof(JsonStringEnumConverter<OotMM.Core.Relay.TrackerPreset>))]
     public OotMM.Core.Relay.TrackerPreset HostTrackerPreset { get; set; } = OotMM.Core.Relay.TrackerPreset.AreaThenGame;
     [JsonConverter(typeof(JsonStringEnumConverter<OotMM.Core.Relay.CheckInfo>))]
-    public OotMM.Core.Relay.CheckInfo HostCheckInfo { get; set; } = OotMM.Core.Relay.CheckInfo.Stone;
+    public OotMM.Core.Relay.CheckInfo HostCheckInfo { get; set; } = OotMM.Core.Relay.CheckInfo.Hints;
     public bool HostEntranceMap { get; set; } = true;
     public bool HostHints { get; set; } = true;
 
     public bool HostContentFilters
     {
-        set
-        {
-            if (!value)
-            {
-                HostCheckInfo = OotMM.Core.Relay.CheckInfo.Off;
-            }
-        }
+        set => HostCheckInfo = value ? OotMM.Core.Relay.CheckInfo.Stone : OotMM.Core.Relay.CheckInfo.Hints;
     }
 
     public bool EnableDeathLink

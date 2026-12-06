@@ -65,6 +65,8 @@ public static class TrackerPresets
 public enum CheckInfo
 {
     Off,
+    Hints,
+    HintsThenStone,
     Stone,
     Always,
 }
@@ -74,6 +76,8 @@ public static class CheckInfos
     public static string Tag(CheckInfo info) => info switch
     {
         CheckInfo.Off => "off",
+        CheckInfo.Hints => "hints",
+        CheckInfo.HintsThenStone => "hintsThenStone",
         CheckInfo.Always => "always",
         _ => "stone",
     };
@@ -81,6 +85,8 @@ public static class CheckInfos
     public static CheckInfo? Parse(string value) => value.Trim().ToLowerInvariant() switch
     {
         "off" => CheckInfo.Off,
+        "hints" => CheckInfo.Hints,
+        "hintsthenstone" => CheckInfo.HintsThenStone,
         "stone" => CheckInfo.Stone,
         "always" => CheckInfo.Always,
         _ => null,
@@ -88,7 +94,9 @@ public static class CheckInfos
 
     public static CheckInfo FromMetaLine(string metaLine) =>
         Parse(RelayProtocol.ExtractStringField(metaLine, "checkInfo"))
-        ?? (metaLine.Contains("\"contentFilters\":false") ? CheckInfo.Off : CheckInfo.Stone);
+        ?? (metaLine.Contains("\"contentFilters\":false") ? CheckInfo.Hints : CheckInfo.Stone);
+
+    public static bool ContentFilters(CheckInfo info) => info is CheckInfo.HintsThenStone or CheckInfo.Stone or CheckInfo.Always;
 }
 
 public sealed class RelayRules
@@ -104,7 +112,7 @@ public sealed class RelayRules
     public int TimerMaxPercent { get; set; } = 250;
     public bool AllowManifestBootstrap { get; set; } = true;
     public TrackerPreset Tracker { get; set; } = TrackerPreset.AreaThenGame;
-    public CheckInfo CheckInfo { get; set; } = CheckInfo.Stone;
+    public CheckInfo CheckInfo { get; set; } = CheckInfo.Hints;
     public bool EntranceMap { get; set; } = true;
     public bool Hints { get; set; } = true;
     public TrapTuning Traps { get; set; } = new();

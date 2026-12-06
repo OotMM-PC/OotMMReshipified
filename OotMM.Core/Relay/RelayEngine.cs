@@ -289,7 +289,7 @@ public sealed class RelayEngine
         + $",\"timerMin\":{_rules.TimerMinPercent},\"timerMax\":{_rules.TimerMaxPercent}"
         + $",\"trackerPreset\":\"{TrackerPresets.Tag(_rules.Tracker)}\""
         + $",\"checkInfo\":\"{CheckInfos.Tag(_rules.CheckInfo)}\""
-        + $",\"contentFilters\":{(_rules.CheckInfo != CheckInfo.Off ? "true" : "false")}"
+        + $",\"contentFilters\":{(CheckInfos.ContentFilters(_rules.CheckInfo) ? "true" : "false")}"
         + $",\"entranceMap\":{(_rules.EntranceMap ? "true" : "false")}"
         + $",\"hints\":{(_rules.Hints ? "true" : "false")}"
         + $",\"traps\":{_rules.Traps.ToMetaJson()}}}\n";

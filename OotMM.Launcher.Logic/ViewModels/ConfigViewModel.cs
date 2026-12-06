@@ -27,7 +27,7 @@ public sealed class ConfigViewModel : ViewModelBase
     private int _hostPvpDamage = OotMM.Core.Relay.RelayRules.DefaultPvpDamagePercent;
     private int _hostDeathLink;
     private int _hostTrackerPreset = (int)OotMM.Core.Relay.TrackerPreset.AreaThenGame;
-    private int _hostCheckInfo = (int)OotMM.Core.Relay.CheckInfo.Stone;
+    private int _hostCheckInfo = (int)OotMM.Core.Relay.CheckInfo.Hints;
     private bool _hostEntranceMap = true;
     private bool _hostHints = true;
     private string _multiworldAddress = "";

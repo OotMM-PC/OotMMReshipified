@@ -110,9 +110,12 @@ public static class TrackerRules
         !csmcNever && info switch
         {
             CheckInfo.Always => true,
-            CheckInfo.Stone => stone,
+            CheckInfo.Stone or CheckInfo.HintsThenStone => stone,
             _ => false,
         };
+
+    public static bool HintsActive(CheckInfo info, bool stone, bool csmcNever) =>
+        info == CheckInfo.Hints || (info == CheckInfo.HintsThenStone && !ContentsUsable(info, stone, csmcNever));
 
     public static string UnlockLine(TrackerPreset preset, bool stone, string stoneName, Game game, bool seedHasPlaces)
     {

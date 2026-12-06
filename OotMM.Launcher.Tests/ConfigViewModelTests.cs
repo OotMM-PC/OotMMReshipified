@@ -40,12 +40,12 @@ public sealed class ConfigViewModelTests
     }
 
     [Fact]
-    public void TrackerRulesDefaultToAreaThenGameWithStoneContentsAndSave()
+    public void TrackerRulesDefaultToAreaThenGameWithHintsAndSave()
     {
         var settings = new UiSettings();
         var config = new ConfigViewModel(settings, new NoPicker(), () => { }, (_, _, _, _) => { });
         Assert.Equal((int)TrackerPreset.AreaThenGame, config.HostTrackerPreset);
-        Assert.Equal((int)CheckInfo.Stone, config.HostCheckInfo);
+        Assert.Equal((int)CheckInfo.Hints, config.HostCheckInfo);
 
         config.HostTrackerPreset = (int)TrackerPreset.NoneThenGame;
         config.HostCheckInfo = (int)CheckInfo.Always;
@@ -59,7 +59,7 @@ public sealed class ConfigViewModelTests
     }
 
     [Theory]
-    [InlineData("""{"HostContentFilters":false}""", CheckInfo.Off)]
+    [InlineData("""{"HostContentFilters":false}""", CheckInfo.Hints)]
     [InlineData("""{"HostContentFilters":true}""", CheckInfo.Stone)]
     [InlineData("""{"HostCheckInfo":"Always"}""", CheckInfo.Always)]
     public void OldContentsFilterSettingsBecomeCheckInfo(string json, CheckInfo expected)

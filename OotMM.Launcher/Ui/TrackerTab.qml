@@ -181,20 +181,34 @@ ColumnLayout {
     component ContentFilter: RowLayout {
         id: filter
 
-        property string game
+        property string tag
+        property color tagTint
+        property color tagText
+        property color tint
+        property color bright: theme.accentBright
+        property color ink: theme.goldInk
+        property string summaryText: ""
         property string labels
         property string bits
         property int selected
         readonly property var choices: labels.split("|")
         readonly property var choiceBits: bits.split("|").map(Number)
         signal picked(int mask)
+        signal commanded(int bit)
+
+        onVisibleChanged: if (!visible) combo.popup.close()
 
         function chosen(index) {
-            return index === 0 ? selected === 0 : (selected & (1 << choiceBits[index])) !== 0
+            return index === 0 ? selected === 0 : choiceBits[index] > 0 && (selected & (1 << choiceBits[index])) !== 0
         }
 
         function toggle(index) {
-            picked(index === 0 ? 0 : selected ^ (1 << choiceBits[index]))
+            if (choiceBits[index] < 0) {
+                combo.popup.close()
+                commanded(choiceBits[index])
+            } else {
+                picked(index === 0 ? 0 : selected ^ (1 << choiceBits[index]))
+            }
         }
 
         function summary() {
@@ -213,12 +227,12 @@ ColumnLayout {
             implicitWidth: 38
             implicitHeight: 20
             radius: 4
-            color: theme.alpha(filter.game === "MM" ? theme.mm : theme.gold, 0.16)
+            color: theme.alpha(filter.tagTint, 0.16)
 
             Text {
                 anchors.centerIn: parent
-                text: filter.game
-                color: filter.game === "MM" ? theme.mmBright : theme.goldBright
+                text: filter.tag
+                color: filter.tagText
                 font.family: theme.font
                 font.pixelSize: 10
             }
@@ -227,9 +241,9 @@ ColumnLayout {
         GoldCombo {
             id: combo
             Layout.fillWidth: true
-            tint: filter.game === "MM" ? theme.mm : theme.accent
+            tint: filter.tint
             model: filter.choices
-            displayText: filter.summary()
+            displayText: filter.summaryText.length > 0 ? filter.summaryText : filter.summary()
             onActivated: index => {
                 if (popup.visible)
                     filter.toggle(index)
@@ -239,31 +253,57 @@ ColumnLayout {
                 id: choice
                 required property int index
                 required property var modelData
+                readonly property bool command: filter.choiceBits[index] < 0
                 width: combo.width
-                height: 28
+                height: command ? 35 : 28
 
-                Accessible.role: Accessible.CheckBox
+                Accessible.role: command ? Accessible.MenuItem : Accessible.CheckBox
                 Accessible.name: modelData
-                Accessible.checkable: true
+                Accessible.checkable: !command
                 Accessible.checked: filter.chosen(index)
                 Accessible.onToggleAction: filter.toggle(index)
                 Accessible.onPressAction: filter.toggle(index)
 
                 Rectangle {
+                    visible: choice.command
+                    y: 3
+                    width: parent.width
+                    height: 1
+                    color: theme.alpha(combo.tint, 0.25)
+                }
+
+                Rectangle {
                     anchors.fill: parent
+                    anchors.topMargin: choice.command ? 7 : 0
                     color: hover.containsMouse || combo.highlightedIndex === choice.index
                            ? theme.alpha(combo.tint, 0.15) : "transparent"
                 }
 
                 GoldCheck {
+                    visible: !choice.command
                     anchors.verticalCenter: parent.verticalCenter
                     x: 8
                     width: parent.width - 16
                     text: choice.modelData
                     tint: combo.tint
+                    ink: filter.ink
                     on: filter.chosen(choice.index)
                     wrap: false
                     focusPolicy: Qt.NoFocus
+                }
+
+                Text {
+                    visible: choice.command
+                    x: 10
+                    y: 7
+                    width: parent.width - 20
+                    height: 28
+                    text: choice.modelData
+                    color: filter.bright
+                    elide: Text.ElideRight
+                    verticalAlignment: Text.AlignVCenter
+                    font.family: theme.font
+                    font.pixelSize: 13
                 }
 
                 MouseArea {
@@ -278,7 +318,10 @@ ColumnLayout {
 
     ContentFilter {
         visible: tab.tracking && !!(tab.vm && tab.vm.showOotContentFilter)
-        game: "OOT"
+        tag: "OOT"
+        tagTint: theme.gold
+        tagText: theme.goldBright
+        tint: theme.accent
         labels: tab.vm ? tab.vm.ootContentLabels : "Any contents"
         bits: tab.vm ? tab.vm.ootContentBits : "0"
         selected: tab.vm ? tab.vm.ootContentFilterMask : 0
@@ -287,11 +330,38 @@ ColumnLayout {
 
     ContentFilter {
         visible: tab.tracking && !!(tab.vm && tab.vm.showMmContentFilter)
-        game: "MM"
+        tag: "MM"
+        tagTint: theme.mm
+        tagText: theme.mmBright
+        tint: theme.mm
         labels: tab.vm ? tab.vm.mmContentLabels : "Any contents"
         bits: tab.vm ? tab.vm.mmContentBits : "0"
         selected: tab.vm ? tab.vm.mmContentFilterMask : 0
         onPicked: mask => tab.vm.mmContentFilterMask = mask
+    }
+
+    ContentFilter {
+        visible: tab.tracking && !!(tab.vm && tab.vm.showGossipFilter)
+        tag: "HINTS"
+        tagTint: theme.hint
+        tagText: theme.hintBright
+        tint: theme.hint
+        bright: theme.hintBright
+        ink: theme.hintInk
+        summaryText: tab.vm ? tab.vm.gossipSummary : ""
+        labels: tab.vm ? tab.vm.gossipLabels : "Any check"
+        bits: tab.vm ? tab.vm.gossipBits : "0"
+        selected: tab.vm ? tab.vm.gossipFilterMask : 0
+        onPicked: mask => tab.vm.gossipFilterMask = mask
+        onCommanded: tab.vm.openGossipList()
+    }
+
+    GoldCheck {
+        visible: tab.tracking && !!(tab.vm && tab.vm.showHideMarked)
+        text: tab.vm ? tab.vm.hideMarkedText : ""
+        wrap: false
+        on: tab.vm ? tab.vm.hideMarkedFoolish : false
+        onFlipped: value => tab.vm.hideMarkedFoolish = value
     }
 
     GoldCheck {
@@ -366,6 +436,7 @@ ColumnLayout {
 
         property int seenResetToken: -1
         property bool reloading: false
+        property string flashTarget: ""
         property string topKey: ""
         property int topIndex: 0
         property real topOffset: 0
@@ -404,10 +475,29 @@ ColumnLayout {
 
         Component.onCompleted: reload()
 
+        function flash(key) {
+            const found = tab.vm.indexOfKey(key)
+            if (found >= 0) {
+                positionViewAtIndex(found, ListView.Center)
+            }
+            flashTarget = key
+            flashEnd.restart()
+        }
+
+        Timer {
+            id: flashEnd
+            interval: 1700
+            onTriggered: list.flashTarget = ""
+        }
+
         delegate: Item {
             id: row
             required property int index
             readonly property var check: tab.vm.checkAt(index)
+            readonly property bool foolish: row.check.foolishTag.length > 0
+            readonly property bool flashing: list.flashTarget.length > 0 && list.flashTarget === row.check.gameTag + ":" + row.check.checkId
+            onFlashingChanged: if (flashing) flashFade.restart()
+            Component.onCompleted: if (flashing) flashFade.restart()
             readonly property bool clickable: !!(tab.vm && tab.vm.forceUnlockMode) && !row.check.collected && !row.check.isPending && row.check.checkId.length > 0
             readonly property color nameColor: row.check.isArmed ? theme.error
                                              : row.check.isPending ? theme.warning
@@ -420,6 +510,20 @@ ColumnLayout {
                 anchors.fill: parent
                 color: row.check.isArmed ? theme.alpha(theme.error, 0.15)
                      : hover.hovered && row.clickable ? theme.alpha(theme.accent, 0.08) : "transparent"
+            }
+
+            Rectangle {
+                id: flashFill
+                anchors.fill: parent
+                color: theme.alpha(theme.accent, 0.3)
+                opacity: 0
+
+                SequentialAnimation {
+                    id: flashFade
+                    PropertyAction { target: flashFill; property: "opacity"; value: 1 }
+                    PauseAnimation { duration: 640 }
+                    NumberAnimation { target: flashFill; property: "opacity"; to: 0; duration: 960; easing.type: Easing.OutCubic }
+                }
             }
 
             Rectangle {
@@ -464,6 +568,7 @@ ColumnLayout {
                         textFormat: Text.PlainText
                         text: row.check.displayName
                         color: row.nameColor
+                        opacity: row.foolish ? 0.7 : 1
                         font.family: theme.font
                         font.pixelSize: 13
                     }
@@ -477,6 +582,40 @@ ColumnLayout {
                         color: theme.dim
                         font.family: theme.font
                         font.pixelSize: 12
+                    }
+
+                    Flow {
+                        Layout.fillWidth: true
+                        Layout.topMargin: 1
+                        visible: marks.count > 0 || itemHint.visible || foolishMark.visible
+                        spacing: 4
+
+                        Repeater {
+                            id: marks
+                            model: row.check.pathTag.length > 0 ? row.check.pathTag.split("|") : []
+
+                            delegate: Mark {
+                                required property var modelData
+                                text: modelData
+                                ink: theme.success
+                                fill: true
+                            }
+                        }
+
+                        Mark {
+                            id: itemHint
+                            visible: row.check.itemHint.length > 0
+                            text: row.check.itemHint
+                            ink: theme.warning
+                            fill: true
+                        }
+
+                        Mark {
+                            id: foolishMark
+                            visible: row.foolish
+                            text: row.check.foolishTag
+                            ink: theme.faint
+                        }
                     }
                 }
 
@@ -521,6 +660,250 @@ ColumnLayout {
                 enabled: row.clickable || row.check.isArmed
                 onTapped: tab.vm.clickVisible(row.index)
             }
+
+            TapHandler {
+                acceptedButtons: Qt.RightButton
+                enabled: row.check.checkId.length > 0
+                onTapped: eventPoint => rowMenu.show(row, eventPoint.position)
+            }
+        }
+    }
+
+    component Mark: Rectangle {
+        property alias text: label.text
+        property color ink
+        property bool fill: false
+
+        implicitWidth: label.implicitWidth + 10
+        implicitHeight: 16
+        radius: 3
+        color: fill ? theme.alpha(ink, 0.08) : "transparent"
+        border.width: 1
+        border.color: fill ? theme.alpha(ink, 0.5) : theme.alpha(ink, 0.6)
+
+        Text {
+            id: label
+            anchors.centerIn: parent
+            textFormat: Text.PlainText
+            color: parent.ink
+            font.family: theme.font
+            font.pixelSize: 11
+        }
+    }
+
+    component MenuNote: GoldMenuItem {
+        enabled: false
+        implicitHeight: visible ? 22 : 0
+        font.pixelSize: 12
+    }
+
+    Menu {
+        id: rowMenu
+
+        property string rowKey: ""
+        property var check: null
+
+        function show(row, point) {
+            rowKey = tab.vm.keyAt(row.index)
+            check = row.check
+            popup(row, point.x, point.y)
+        }
+
+        padding: 4
+
+        background: Rectangle {
+            implicitWidth: 220
+            color: theme.field
+            radius: 4
+            border.width: 1
+            border.color: theme.accent
+        }
+
+        GoldMenuItem {
+            visible: !!rowMenu.check && !rowMenu.check.collected
+            implicitHeight: visible ? 28 : 0
+            text: rowMenu.check && rowMenu.check.markedFoolish ? "Unmark foolish" : "Mark as foolish"
+            onTriggered: tab.vm.toggleFoolish(rowMenu.rowKey)
+        }
+
+        MenuNote {
+            visible: !!rowMenu.check && !rowMenu.check.collected && rowMenu.check.hintFoolish && !rowMenu.check.markedFoolish
+            text: "Already foolish from a gossip hint."
+        }
+
+        GoldMenuItem {
+            visible: !!rowMenu.check && !rowMenu.check.collected && rowMenu.check.hasHint && !!(tab.vm && tab.vm.showHints)
+            implicitHeight: visible ? 28 : 0
+            text: "Show what it requires"
+            onTriggered: tab.vm.showHint(tab.vm.indexOfKey(rowMenu.rowKey))
+        }
+
+        MenuNote {
+            visible: !!rowMenu.check && rowMenu.check.collected
+            text: "Collected checks cannot be marked."
+        }
+    }
+
+    readonly property string flashKey: tab.vm ? tab.vm.flashKey : ""
+    onFlashKeyChanged: {
+        if (flashKey.length > 0) {
+            const key = flashKey
+            tab.vm.clearFlash()
+            Qt.callLater(() => list.flash(key))
+        }
+    }
+
+    readonly property string gossipNotice: tab.vm ? tab.vm.gossipNotice : ""
+    onGossipNoticeChanged: {
+        if (gossipNotice.length > 0) {
+            toast.text = gossipNotice
+            toast.open()
+            toastEnd.restart()
+            tab.vm.clearGossipNotice()
+        }
+    }
+
+    Timer {
+        id: toastEnd
+        interval: 2800
+        onTriggered: toast.close()
+    }
+
+    Popup {
+        id: toast
+
+        property string text
+
+        x: 0
+        y: tab.height - height
+        width: tab.width
+        padding: 8
+        modal: false
+        focus: false
+        closePolicy: Popup.NoAutoClose
+
+        background: Rectangle {
+            color: theme.raised
+            radius: 6
+            border.width: 1
+            border.color: theme.accent
+        }
+
+        contentItem: Text {
+            wrapMode: Text.WordWrap
+            text: toast.text
+            textFormat: Text.PlainText
+            color: theme.text
+            font.family: theme.font
+            font.pixelSize: 12
+        }
+    }
+
+    readonly property bool gossipListOpen: !!(tab.vm && tab.vm.gossipListOpen)
+    onGossipListOpenChanged: gossipListOpen ? gossipPopup.open() : gossipPopup.close()
+
+    PanelPopup {
+        id: gossipPopup
+        anchors.centerIn: parent
+        width: tab.width
+        height: Math.min(implicitHeight, tab.height)
+        title: "Gossip hints"
+        onClosed: if (tab.vm) tab.vm.closeGossipList()
+
+        Text {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            text: "Hints you have read at gossip stones. Click a place to show only its checks."
+            color: theme.dim
+            font.family: theme.font
+            font.pixelSize: 12
+        }
+
+        ListView {
+            id: gossipList
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.min(contentHeight, 440)
+            clip: true
+            model: tab.vm ? tab.vm.gossipRows : []
+            ScrollBar.vertical: ScrollBar { }
+
+            delegate: ColumnLayout {
+                id: entry
+                required property int index
+                readonly property var hint: tab.vm.gossipRowAt(index)
+                width: gossipList.width - 12
+                spacing: 2
+
+                Text {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 4
+                    visible: entry.hint.heading.length > 0
+                    text: entry.hint.heading
+                    color: theme.accentBright
+                    font.family: theme.font
+                    font.pixelSize: 13
+                    font.weight: Font.DemiBold
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 6
+                    visible: entry.hint.heading.length === 0
+                    wrapMode: Text.WordWrap
+                    text: entry.hint.sentence
+                    textFormat: Text.RichText
+                    color: entry.hint.other ? theme.dim : theme.text
+                    linkColor: theme.accent
+                    lineHeight: 1.1
+                    font.family: theme.font
+                    font.pixelSize: 13
+                    onLinkActivated: tab.vm.showGossipRegion(entry.index)
+
+                    HoverHandler {
+                        cursorShape: parent.hoveredLink.length > 0 ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.bottomMargin: 6
+                    visible: entry.hint.heading.length === 0
+                    spacing: 8
+
+                    Text {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        text: entry.hint.stones
+                        textFormat: Text.PlainText
+                        color: theme.faint
+                        font.family: theme.font
+                        font.pixelSize: 11
+                    }
+
+                    LinkButton {
+                        visible: entry.hint.canShowCheck
+                        text: "Show check"
+                        font.pixelSize: 11
+                        onClicked: tab.vm.showGossipCheck(entry.index)
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    visible: entry.hint.heading.length === 0
+                    height: 1
+                    color: theme.alpha(theme.accent, 0.1)
+                }
+            }
+        }
+
+        Text {
+            Layout.fillWidth: true
+            visible: text.length > 0
+            text: tab.vm ? tab.vm.gossipJunkText : ""
+            color: theme.dim
+            font.family: theme.font
+            font.pixelSize: 12
         }
     }
 

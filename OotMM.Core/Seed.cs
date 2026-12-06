@@ -32,6 +32,11 @@ public sealed class Seed
 
     public bool HasPlaces => Places.Count > 0;
 
+    public IReadOnlyList<GossipHint> GossipHints { get; init; } = [];
+
+    public GossipHint? GossipHintAt(Game game, uint stoneKey) =>
+        GossipHints.FirstOrDefault(hint => hint.StoneGame == game && hint.StoneKey == stoneKey);
+
     /// <summary>The place a game's location report is in, following og's instance, room and entrance keys.</summary>
     public TrackerPlace? PlaceAt(GameLocation location)
     {

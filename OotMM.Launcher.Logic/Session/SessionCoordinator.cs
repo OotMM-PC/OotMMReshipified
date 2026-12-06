@@ -59,6 +59,8 @@ public sealed class SessionCoordinator : IDisposable
     private readonly HashSet<string> _endgameBosses = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _renewalGrants = new(StringComparer.Ordinal);
     private readonly HashSet<string> _discoveredEntrances = new(StringComparer.Ordinal);
+    private readonly List<string> _readHints = [];
+    private readonly HashSet<string> _foolishMarks = new(StringComparer.Ordinal);
     private readonly EntranceMap? _entranceMap;
 
     public SessionCoordinator(Core.Session session, MultiworldSync? multiworld = null,
@@ -283,6 +285,61 @@ public sealed class SessionCoordinator : IDisposable
 
     public int EntranceRevision { get; private set; }
 
+    /// <summary>Gossip hints read in this seed, oldest first.</summary>
+    public IReadOnlyList<GossipHint> ReadHints => _readHints
+        .Select(HintAt)
+        .OfType<GossipHint>()
+        .ToList();
+
+    public IReadOnlySet<string> FoolishMarks => _foolishMarks;
+
+    public int HintRevision { get; private set; }
+
+    public bool MarkFoolish(string checkKey, bool marked)
+    {
+        if (_ended || ResolveLocalCheck(checkKey) is not { } placement)
+        {
+            return false;
+        }
+
+        var key = Identity.CheckKey(placement.Check.Game, placement.Check.Id);
+        if ((marked && CompletedChecks.Contains(key)) || (marked ? !_foolishMarks.Add(key) : !_foolishMarks.Remove(key)))
+        {
+            return false;
+        }
+
+        if (!SaveCompletedState())
+        {
+            if (marked)
+            {
+                _foolishMarks.Remove(key);
+            }
+            else
+            {
+                _foolishMarks.Add(key);
+            }
+
+            return false;
+        }
+
+        HintRevision++;
+        StateChanged?.Invoke();
+        return true;
+    }
+
+    private static string HintKey(Game game, uint stoneKey) =>
+        $"{GameInfo.ToSeedTag(game)}:{stoneKey.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+
+    private GossipHint? HintAt(string key)
+    {
+        var tag = GameIpcProtocol.SplitCheckKey(key, out var stone);
+        return GameInfo.TryFromSeedTag(tag) is { } game
+               && uint.TryParse(stone, System.Globalization.NumberStyles.None,
+                                System.Globalization.CultureInfo.InvariantCulture, out var stoneKey)
+            ? _session.Seed.GossipHintAt(game, stoneKey)
+            : null;
+    }
+
     public event Action? StateChanged;
     public event Action<string>? EventLogged;
     public event Action<string>? RemoteEventLogged;
@@ -484,6 +541,9 @@ public sealed class SessionCoordinator : IDisposable
         _discoveredEntrances.Clear();
         _entranceMap?.Reset();
         EntranceRevision++;
+        _readHints.Clear();
+        _foolishMarks.Clear();
+        HintRevision++;
         ok &= _inventory.TryClearDebugAdjustments();
         ReconcileInventory();
         _stateStamp = DateTime.MinValue;
@@ -931,6 +991,35 @@ public sealed class SessionCoordinator : IDisposable
                 }
             }
 
+            if (doc.RootElement.TryGetProperty("readHints", out var hints)
+                && hints.ValueKind == System.Text.Json.JsonValueKind.Array)
+            {
+                foreach (var entry in hints.EnumerateArray())
+                {
+                    if (entry.ValueKind == System.Text.Json.JsonValueKind.String
+                        && HintAt(entry.GetString()!) is not null
+                        && !_readHints.Contains(entry.GetString()!))
+                    {
+                        _readHints.Add(entry.GetString()!);
+                        HintRevision++;
+                    }
+                }
+            }
+
+            if (doc.RootElement.TryGetProperty("foolishMarks", out var marks)
+                && marks.ValueKind == System.Text.Json.JsonValueKind.Array)
+            {
+                foreach (var entry in marks.EnumerateArray())
+                {
+                    if (entry.ValueKind == System.Text.Json.JsonValueKind.String
+                        && ResolveLocalCheck(entry.GetString()!) is { } placement
+                        && _foolishMarks.Add(Identity.CheckKey(placement.Check.Game, placement.Check.Id)))
+                    {
+                        HintRevision++;
+                    }
+                }
+            }
+
             if (changed)
             {
                 _stateDirty = true;
@@ -957,6 +1046,8 @@ public sealed class SessionCoordinator : IDisposable
             endgameBosses = _endgameBosses.Order(StringComparer.Ordinal),
             renewalGrants = _renewalGrants,
             discoveredEntrances = _discoveredEntrances.Order(StringComparer.Ordinal),
+            readHints = _readHints,
+            foolishMarks = _foolishMarks.Order(StringComparer.Ordinal),
             sessionValues = _session.LogicalSlot is { } slot
                 ? new Dictionary<string, string> { ["ootmm.activeSlot"] = slot.ToString(System.Globalization.CultureInfo.InvariantCulture) }
                 : new Dictionary<string, string>(),
@@ -1116,6 +1207,11 @@ public sealed class SessionCoordinator : IDisposable
                         HandleEntranceTaken(takenGame, takenSource, takenSerial);
                         break;
                     }
+                    if (GameIpcProtocol.TryParseHintRead(ipcEvent.Message, out var hintGame, out var stoneKey, out var hintSerial))
+                    {
+                        HandleHintRead(hintGame, stoneKey, hintSerial);
+                        break;
+                    }
                     if (GameIpcProtocol.TryParseLocation(ipcEvent.Message, out var location) && location is not null)
                     {
                         HandleLocation(location);
@@ -1182,6 +1278,25 @@ public sealed class SessionCoordinator : IDisposable
         }
 
         _ipc?.Send(GameIpcProtocol.BuildEntranceAccepted(serial));
+    }
+
+    private void HandleHintRead(Game game, uint stoneKey, ulong serial)
+    {
+        var key = HintKey(game, stoneKey);
+        if (_session.Seed.GossipHintAt(game, stoneKey) is not null && !_readHints.Contains(key))
+        {
+            _readHints.Add(key);
+            if (!SaveCompletedState())
+            {
+                _readHints.Remove(key);
+                return;
+            }
+
+            HintRevision++;
+            StateChanged?.Invoke();
+        }
+
+        _ipc?.Send(GameIpcProtocol.BuildHintAccepted(serial));
     }
 
     private void HandleLocation(GameLocation location)

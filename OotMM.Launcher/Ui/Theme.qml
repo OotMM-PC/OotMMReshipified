@@ -21,6 +21,9 @@ QtObject {
     readonly property color mm: "#A97FE0"
     readonly property color mmBright: "#C7A6F2"
     readonly property color mmInk: "#170D26"
+    readonly property color hint: "#E58FA6"
+    readonly property color hintBright: "#F3B8C7"
+    readonly property color hintInk: "#2A0E16"
     readonly property color accent: violet ? mm : gold
     readonly property color accentBright: violet ? mmBright : goldBright
     readonly property color accentInk: violet ? mmInk : goldInk

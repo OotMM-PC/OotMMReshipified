@@ -117,7 +117,7 @@ foreach (var arg in args)
     {
         if (CheckInfos.Parse(arg["--check-info=".Length..]) is not { } info)
         {
-            Console.Error.WriteLine($"ootmm_server: invalid argument '{arg}' (expected off, stone or always)");
+            Console.Error.WriteLine($"ootmm_server: invalid argument '{arg}' (expected off, hints, hintsThenStone, stone or always)");
             return 2;
         }
 
@@ -231,7 +231,7 @@ file sealed class ServerProperties
                     else
                     {
                         Console.Error.WriteLine(
-                            $"[server] server.properties line {lineNo}: invalid check-info value '{value}' (expected off, stone or always)");
+                            $"[server] server.properties line {lineNo}: invalid check-info value '{value}' (expected off, hints, hintsThenStone, stone or always)");
                     }
 
                     break;
@@ -339,7 +339,7 @@ file sealed class ServerProperties
 
         if (legacyContentFiltersOff && !checkInfoSet)
         {
-            config.Rules.CheckInfo = CheckInfo.Off;
+            config.Rules.CheckInfo = CheckInfo.Hints;
         }
 
         return config;
@@ -381,8 +381,10 @@ file sealed class ServerProperties
                 + "# stone. noneThenGame: nothing, then the whole game with the stone. all: the whole\n"
                 + "# game from the start. A server rule; players cannot override it.\n"
                 + $"tracker={TrackerPresets.Tag(config.Rules.Tracker)}\n\n"
-                + "# What the tracker tells about check contents. off: nothing. stone: contents filters\n"
-                + "# once that game's Stone of Agony is owned. always: contents filters from the start.\n"
+                + "# What the tracker tells about checks. off: nothing. hints: gossip hints players have read.\n"
+                + "# hintsThenStone: gossip hints, then contents filters once that game's Stone of Agony is\n"
+                + "# owned. stone: contents filters once that game's Stone of Agony is owned. always: contents\n"
+                + "# filters from the start.\n"
                 + $"check-info={CheckInfos.Tag(config.Rules.CheckInfo)}\n\n"
                 + "# Whether players may use the launcher's Map tab, which marks each shuffled\n"
                 + "# entrance once they have gone through it. A server rule; players cannot override it.\n"

@@ -269,8 +269,10 @@ Item {
 
                 Chip {
                     id: checkInfoChip
-                    readonly property var names: ["Off", "After the stone", "Always"]
-                    readonly property var choices: ["Off", "Contents filters after that game's Stone of Agony",
+                    readonly property var names: ["Off", "Gossip hints", "Hints, then the stone", "After the stone", "Always"]
+                    readonly property var choices: ["Off", "Gossip hints only",
+                                                    "Gossip hints, then contents filters after that game's Stone of Agony",
+                                                    "Contents filters after that game's Stone of Agony",
                                                     "Contents filters always"]
                     visible: rules.setsRules
                     text: "Check info: " + names[view.vm.hostCheckInfo] + "  ✎"

@@ -28,6 +28,7 @@ public sealed class RuntimeViewModel : ViewModelBase
     private string _multiworldStatus = "";
     private double _sidebarScale = 1.0;
     private int _seenEntranceRevision = -1;
+    private int _seenHintRevision = -1;
     private MapPosition? _seenMapPosition;
 
     private RuntimeViewModel(
@@ -124,6 +125,7 @@ public sealed class RuntimeViewModel : ViewModelBase
         coordinator.StopTransformSlide = settings.StopTransformSlide;
         coordinator.Traps = settings.Traps;
         vm.Tracker.ForceUnlockSender = coordinator.ForceUnlock;
+        vm.Tracker.FoolishMarker = coordinator.MarkFoolish;
         vm.Map.Attach(coordinator.EntranceMap);
         vm.Options.RestartGame = coordinator.RestartGame;
 
@@ -156,6 +158,7 @@ public sealed class RuntimeViewModel : ViewModelBase
                 Required = placement.Required == true,
                 HasHint = vm.Tracker.HintSource is not null && solver.HasHint(check.Name),
                 Places = check.Places,
+                Region = check.Region,
             };
             if (vm._checkRows.TryAdd(Identity.CheckKey(check.Game, check.Id), row))
             {
@@ -385,6 +388,13 @@ public sealed class RuntimeViewModel : ViewModelBase
         }
 
         UpdateTrackerScope();
+        if (_coordinator.HintRevision != _seenHintRevision)
+        {
+            _seenHintRevision = _coordinator.HintRevision;
+            Tracker.SetGossip(GossipHintFacts.From(_coordinator.ReadHints, _coordinator.Session.Seed.PlayerId),
+                              _coordinator.FoolishMarks.ToHashSet());
+        }
+
         if (changed)
         {
             RecomputeLogic();
@@ -639,7 +649,17 @@ public sealed class RuntimeViewModel : ViewModelBase
             TrackerRules.ContentsUsable(checkInfo, stones[Game.Mm], csmcNever),
             string.Join("\n", notes),
             location is null && (oot == TrackerLevel.Area || mm == TrackerLevel.Area),
-            seed.HasPlaces));
+            seed.HasPlaces)
+        {
+            OotHints = TrackerRules.HintsActive(checkInfo, stones[Game.Oot], csmcNever),
+            MmHints = TrackerRules.HintsActive(checkInfo, stones[Game.Mm], csmcNever),
+            OotUnlockStone = UnlockStone(Game.Oot),
+            MmUnlockStone = UnlockStone(Game.Mm),
+        });
+
+        string UnlockStone(Game game) =>
+            !stones[game] && TrackerRules.Level(tracker, true, seed.HasPlaces) == TrackerLevel.Game
+                ? StoneOfAgony.Name(seed, game) : "";
     }
 
     private void RecomputeLogic()

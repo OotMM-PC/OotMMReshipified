@@ -93,6 +93,7 @@ public static class SeedLoader
                 PreCompletedDungeons = ParseStringArray(root, "preCompletedDungeons"),
                 Placements = ParsePlacements(root, playerId),
                 Places = ParsePlaces(root),
+                GossipHints = ParseGossipHints(root),
                 Entrances = ParseEntrances(root),
                 StartingItems = ParseStartingItems(root),
             };
@@ -420,6 +421,89 @@ public static class SeedLoader
         }
 
         return places;
+    }
+
+    private static List<GossipHint> ParseGossipHints(JsonElement root)
+    {
+        var hints = new List<GossipHint>();
+        if (!root.TryGetProperty("hints", out var section) || section.ValueKind != JsonValueKind.Object
+            || !section.TryGetProperty("gossip", out var array))
+        {
+            return hints;
+        }
+
+        if (array.ValueKind != JsonValueKind.Array)
+        {
+            throw new SeedLoadException("Seed hints.gossip must be an array");
+        }
+
+        foreach (var entry in array.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object)
+            {
+                throw new SeedLoadException("Seed gossip hints must be objects");
+            }
+
+            var kind = OptionalString(entry, "type", "") switch
+            {
+                "path" => GossipHintKind.Path,
+                "foolish" => GossipHintKind.Foolish,
+                "item-exact" => GossipHintKind.ItemExact,
+                "item-region" => GossipHintKind.ItemRegion,
+                "junk" => GossipHintKind.Junk,
+                _ => throw new SeedLoadException("Seed gossip hint type is unknown"),
+            };
+            var items = new List<string>();
+            if (entry.TryGetProperty("items", out var itemArray) && itemArray.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in itemArray.EnumerateArray())
+                {
+                    items.Add(item.ValueKind == JsonValueKind.Object ? OptionalString(item, "itemName", "") : "");
+                }
+            }
+
+            var checks = new List<GossipHintCheck>();
+            if (entry.TryGetProperty("checks", out var checkArray) && checkArray.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var check in checkArray.EnumerateArray())
+                {
+                    var index = check.ValueKind == JsonValueKind.Object ? OptionalU32(check, "item") : null;
+                    if (index is not { } i || i >= items.Count)
+                    {
+                        throw new SeedLoadException("Seed gossip hint checks must name one of the hint's items");
+                    }
+
+                    var checkId = RequiredString(check, "checkId");
+                    var checkGame = checkId.StartsWith("MM_", StringComparison.Ordinal) ? Game.Mm
+                        : checkId.StartsWith("OOT_", StringComparison.Ordinal) ? Game.Oot
+                        : throw new SeedLoadException("Seed gossip hint checks must be OoT or MM check ids");
+                    checks.Add(new GossipHintCheck(checkGame, checkId, items[(int)i]));
+                }
+            }
+
+            GossipHintRegion? region = null;
+            if (entry.TryGetProperty("region", out var regionEntry) && regionEntry.ValueKind == JsonValueKind.Object)
+            {
+                region = new GossipHintRegion(RequiredString(regionEntry, "name"),
+                                              OptionalString(regionEntry, "text", ""),
+                                              (int)(OptionalU32(regionEntry, "world") ?? 0) + 1);
+            }
+
+            hints.Add(new GossipHint(RequiredGame(entry, "stoneGame"),
+                                     OptionalU32(entry, "stoneKey")
+                                     ?? throw new SeedLoadException("Seed gossip hints need a stoneKey"),
+                                     RequiredString(entry, "stone"),
+                                     kind,
+                                     OptionalString(entry, "text", ""))
+            {
+                Region = region,
+                PathText = OptionalString(entry, "pathText", ""),
+                CheckWorld = (int)(OptionalU32(entry, "checkWorld") ?? 0),
+                Checks = checks,
+            });
+        }
+
+        return hints;
     }
 
     private static List<EntranceMapping> ParseEntrances(JsonElement root)

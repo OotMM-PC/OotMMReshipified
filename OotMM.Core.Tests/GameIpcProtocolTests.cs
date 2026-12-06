@@ -381,6 +381,30 @@ public class GameIpcProtocolTests
     }
 
     [Fact]
+    public void HintRead_CarriesTheGameStoneAndSerial()
+    {
+        Assert.True(GameIpcProtocol.TryParseHintRead(
+            """{"type":"hintRead","game":"mm","stoneKey":69,"serial":4}""",
+            out var game, out var stoneKey, out var serial));
+
+        Assert.Equal(Game.Mm, game);
+        Assert.Equal(69u, stoneKey);
+        Assert.Equal(4ul, serial);
+        Assert.Equal("""{"type":"hintAccepted","serial":4}""", GameIpcProtocol.BuildHintAccepted(serial));
+    }
+
+    [Theory]
+    [InlineData("""{"type":"hintRead","game":"oot","stoneKey":3}""")]
+    [InlineData("""{"type":"hintRead","game":"tp","stoneKey":3,"serial":1}""")]
+    [InlineData("""{"type":"hintRead","game":"oot","stoneKey":-3,"serial":1}""")]
+    [InlineData("""{"type":"entranceTaken","game":"oot","source":3,"serial":1}""")]
+    [InlineData("not json")]
+    public void HintRead_RejectsAnythingElse(string json)
+    {
+        Assert.False(GameIpcProtocol.TryParseHintRead(json, out _, out _, out _));
+    }
+
+    [Fact]
     public void Location_CarriesTheSceneAndEntrance()
     {
         Assert.True(GameIpcProtocol.TryParseLocation(

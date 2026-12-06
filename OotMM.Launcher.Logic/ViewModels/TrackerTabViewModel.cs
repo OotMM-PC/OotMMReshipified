@@ -44,6 +44,43 @@ public sealed record TrackerScope(
 {
     public static TrackerScope Empty { get; } =
         new(TrackerLevel.None, TrackerLevel.None, null, null, "", false, false, "", false, false);
+
+    public bool OotHints { get; init; }
+
+    public bool MmHints { get; init; }
+
+    public string OotUnlockStone { get; init; } = "";
+
+    public string MmUnlockStone { get; init; } = "";
+}
+
+public sealed class GossipListRowViewModel : ViewModelBase
+{
+    internal GossipListRowViewModel(string heading, string sentence, string stones, GossipHintEntry? entry,
+                                    bool canShowCheck, bool other)
+    {
+        Heading = heading;
+        Sentence = sentence;
+        Stones = stones;
+        Entry = entry;
+        CanShowCheck = canShowCheck;
+        Other = other;
+    }
+
+    internal static GossipListRowViewModel Empty { get; } = new("", "", "", null, false, false);
+
+    internal GossipHintEntry? Entry { get; }
+
+    public string Heading { get; }
+
+    /// <summary>The hint sentence as rich text; a clickable region is a link to "region".</summary>
+    public string Sentence { get; }
+
+    public string Stones { get; }
+
+    public bool CanShowCheck { get; }
+
+    public bool Other { get; }
 }
 
 public sealed class CheckRowViewModel : ViewModelBase
@@ -52,6 +89,11 @@ public sealed class CheckRowViewModel : ViewModelBase
     private bool _inLogic;
     private bool _isArmed;
     private bool _isPending;
+    private string _pathTag = "";
+    private string _itemHint = "";
+    private string _foolishTag = "";
+    private bool _markedFoolish;
+    private bool _hintFoolish;
 
     public CheckRowViewModel(string gameTag, string name, string itemText,
                              string checkId = "", bool ownerIsLocal = true)
@@ -79,6 +121,39 @@ public sealed class CheckRowViewModel : ViewModelBase
     public bool HasHint { get; init; }
 
     public IReadOnlyList<string> Places { get; init; } = [];
+
+    public string Region { get; init; } = "";
+
+    /// <summary>The paths read hints put this check's region on, joined by "|".</summary>
+    public string PathTag
+    {
+        get => _pathTag;
+        internal set => Set(ref _pathTag, value);
+    }
+
+    public string ItemHint
+    {
+        get => _itemHint;
+        internal set => Set(ref _itemHint, value);
+    }
+
+    public string FoolishTag
+    {
+        get => _foolishTag;
+        internal set => Set(ref _foolishTag, value);
+    }
+
+    public bool MarkedFoolish
+    {
+        get => _markedFoolish;
+        internal set => Set(ref _markedFoolish, value);
+    }
+
+    public bool HintFoolish
+    {
+        get => _hintFoolish;
+        internal set => Set(ref _hintFoolish, value);
+    }
 
     public bool Collected
     {
@@ -331,6 +406,8 @@ public sealed class TrackerTabViewModel : ViewModelBase
 
     public string EmptyListText =>
         _filterText.Trim().Length > 0 ? $"No checks match \"{_filterText.Trim()}\"."
+        : _gossipRegion is { } region && _view == TrackerView.CurrentArea
+            ? $"No checks in this area are in {RegionName(region)}."
         : _view == TrackerView.CurrentArea && !_allChecks.Any(InScope) ? "No checks in this area."
         : "No checks to show with these filters.";
 
@@ -359,6 +436,7 @@ public sealed class TrackerTabViewModel : ViewModelBase
 
         Raise(nameof(WaitingText));
         Raise(nameof(NoticeText));
+        ApplyGossipMarks();
         if (UpdateView() || (placeChanged && _view == TrackerView.CurrentArea)
                          || (gameChanged && _view == TrackerView.CurrentGame))
         {
@@ -397,6 +475,8 @@ public sealed class TrackerTabViewModel : ViewModelBase
 
         Raise(nameof(ShowOotContentFilter));
         Raise(nameof(ShowMmContentFilter));
+        Raise(nameof(ShowGossipFilter));
+        ClearHiddenGossipFilters();
         return viewChanged;
     }
 
@@ -542,6 +622,390 @@ public sealed class TrackerTabViewModel : ViewModelBase
         return kind >= 0 && (mask & (1 << (FirstKindBit + kind))) != 0;
     }
 
+    private const int NeededAreasBit = 1;
+    private const int HintedItemsBit = 2;
+    private const int HideFoolishBit = 3;
+    private const int RegionBit = 4;
+    private const int HintListCommand = -1;
+
+    private GossipHintFacts _gossip = GossipHintFacts.Empty;
+    private IReadOnlySet<string> _foolishMarks = new HashSet<string>();
+    private int _gossipFilter;
+    private GossipHintRegion? _gossipRegion;
+    private bool _hideMarked;
+    private string _gossipLabels = "Any check";
+    private string _gossipBits = "0";
+    private string _gossipNotice = "";
+    private string _flashKey = "";
+    private bool _gossipListOpen;
+
+    internal Func<string, bool, bool>? FoolishMarker { get; set; }
+
+    private bool HintsFor(Game game) => game == Game.Oot ? _scope.OotHints : _scope.MmHints;
+
+    private TrackerLevel LevelOf(Game game) => game == Game.Oot ? _scope.Oot : _scope.Mm;
+
+    private string UnlockStone(Game game) => game == Game.Oot ? _scope.OotUnlockStone : _scope.MmUnlockStone;
+
+    private static string KeyOf(CheckRowViewModel row) => Identity.CheckKey(GameOf(row), row.CheckId);
+
+    public void SetGossip(GossipHintFacts facts, IReadOnlySet<string> foolishMarks)
+    {
+        _gossip = facts;
+        _foolishMarks = foolishMarks;
+        ApplyGossipMarks();
+        RebuildGossipList();
+        Raise(nameof(ShowGossipFilter));
+        ClearHiddenGossipFilters();
+        RaiseListChanged();
+    }
+
+    private void ApplyGossipMarks()
+    {
+        foreach (var row in _allChecks)
+        {
+            var key = KeyOf(row);
+            var hints = HintsFor(GameOf(row)) && !row.Collected;
+            row.PathTag = hints && _gossip.PathLabels.TryGetValue(row.Region, out var paths) ? string.Join("|", paths) : "";
+            row.ItemHint = hints && _gossip.HintedItems.TryGetValue(key, out var item) ? $"Hint: {item}" : "";
+            row.HintFoolish = HintsFor(GameOf(row)) && _gossip.FoolishRegions.Contains(row.Region);
+            row.MarkedFoolish = _foolishMarks.Contains(key);
+            row.FoolishTag = row.Collected ? "" : row.HintFoolish ? "foolish" : row.MarkedFoolish ? "marked foolish" : "";
+        }
+    }
+
+    public bool ShowGossipFilter =>
+        _gossip.Entries.Count > 0
+        && (_gossipRegion is not null || new[] { Game.Oot, Game.Mm }.Any(game => ViewShows(game) && HintsFor(game)));
+
+    public string GossipLabels => _gossipLabels;
+
+    /// <summary>The mask bit each Hints choice toggles, joined by "|"; 0 is any check and -1 opens the hint list.</summary>
+    public string GossipBits => _gossipBits;
+
+    public string GossipSummary
+    {
+        get
+        {
+            var names = new List<string>();
+            if (GossipSelected(NeededAreasBit))
+            {
+                names.Add("Needed areas");
+            }
+
+            if (GossipSelected(HintedItemsBit))
+            {
+                names.Add("Hinted items");
+            }
+
+            if (GossipSelected(HideFoolishBit))
+            {
+                names.Add("No foolish");
+            }
+
+            if (_gossipRegion is { } region)
+            {
+                names.Add(RegionName(region));
+            }
+
+            return names.Count > 0 ? string.Join(", ", names) : "Any check";
+        }
+    }
+
+    public int GossipFilterMask
+    {
+        get => _gossipFilter;
+        set
+        {
+            if (value == HintListCommand)
+            {
+                OpenGossipList();
+                return;
+            }
+
+            var next = value & ((1 << NeededAreasBit) | (1 << HintedItemsBit) | (1 << HideFoolishBit) | (1 << RegionBit));
+            if (_gossipRegion is null)
+            {
+                next &= ~(1 << RegionBit);
+            }
+
+            if (next == _gossipFilter)
+            {
+                return;
+            }
+
+            _gossipFilter = next;
+            if ((next & (1 << RegionBit)) == 0)
+            {
+                _gossipRegion = null;
+            }
+
+            RaiseGossipFilter();
+            Raise(nameof(ShowGossipFilter));
+            ClearHiddenGossipFilters();
+            FiltersChanged();
+        }
+    }
+
+    private void RaiseGossipFilter()
+    {
+        Raise(nameof(GossipFilterMask));
+        Raise(nameof(GossipSummary));
+    }
+
+    private bool GossipSelected(int bit) => (_gossipFilter & (1 << bit)) != 0;
+
+    private void RefreshGossipLabels()
+    {
+        var open = _allChecks.Where(row => InScope(row) && !row.Collected && HintsFor(GameOf(row))).ToList();
+        var labels = new List<string> { "Any check" };
+        var bits = new List<int> { 0 };
+        void Add(string label, int bit, int count)
+        {
+            if (count > 0 || GossipSelected(bit))
+            {
+                labels.Add($"{label} ({count})");
+                bits.Add(bit);
+            }
+        }
+
+        Add("Needed areas", NeededAreasBit, open.Count(row => _gossip.PathLabels.ContainsKey(row.Region)));
+        Add("Hinted items", HintedItemsBit, open.Count(row => _gossip.HintedItems.ContainsKey(KeyOf(row))));
+        Add("Hide foolish", HideFoolishBit, open.Count(row => _gossip.FoolishRegions.Contains(row.Region)));
+        if (_gossipRegion is { } region)
+        {
+            labels.Add($"Only {RegionName(region)}");
+            bits.Add(RegionBit);
+        }
+
+        labels.Add($"See read hints ({_gossip.Entries.Count})…");
+        bits.Add(HintListCommand);
+        var joinedLabels = string.Join("|", labels);
+        var joinedBits = string.Join("|", bits);
+        if (joinedLabels != _gossipLabels || joinedBits != _gossipBits)
+        {
+            _gossipLabels = joinedLabels;
+            _gossipBits = joinedBits;
+            Raise(nameof(GossipLabels));
+            Raise(nameof(GossipBits));
+        }
+    }
+
+    private bool PassesGossip(CheckRowViewModel row)
+    {
+        var game = GameOf(row);
+        if (HintsFor(game) && (GossipSelected(NeededAreasBit) || GossipSelected(HintedItemsBit))
+            && !(GossipSelected(NeededAreasBit) && _gossip.PathLabels.ContainsKey(row.Region))
+            && !(GossipSelected(HintedItemsBit) && _gossip.HintedItems.ContainsKey(KeyOf(row))))
+        {
+            return false;
+        }
+
+        return row.Collected
+               || (!(GossipSelected(HideFoolishBit) && row.HintFoolish) && !(_hideMarked && row.MarkedFoolish));
+    }
+
+    private bool MatchesRegion(CheckRowViewModel row) => _gossipRegion is not { } region || row.Region == region.Name;
+
+    private void ClearHiddenGossipFilters()
+    {
+        if (!ShowGossipFilter && (_gossipFilter != 0 || _gossipRegion is not null))
+        {
+            _gossipFilter = 0;
+            _gossipRegion = null;
+            RaiseGossipFilter();
+        }
+    }
+
+    public bool HideMarkedFoolish
+    {
+        get => _hideMarked;
+        set
+        {
+            if (Set(ref _hideMarked, value))
+            {
+                FiltersChanged();
+            }
+        }
+    }
+
+    private int MarkedInScope => _allChecks.Count(row => InScope(row) && !row.Collected && row.MarkedFoolish);
+
+    public bool ShowHideMarked => _hideMarked || MarkedInScope > 0;
+
+    public string HideMarkedText => $"Hide checks you marked foolish ({MarkedInScope})";
+
+    public void ToggleFoolish(string rowKey)
+    {
+        if (_allChecks.FirstOrDefault(row => RowKey(row) == rowKey) is { CheckId.Length: > 0, Collected: false } row)
+        {
+            FoolishMarker?.Invoke(KeyOf(row), !row.MarkedFoolish);
+        }
+    }
+
+    public string GossipNotice => _gossipNotice;
+
+    public void ClearGossipNotice() => Set(ref _gossipNotice, "", nameof(GossipNotice));
+
+    public string FlashKey => _flashKey;
+
+    public void ClearFlash() => Set(ref _flashKey, "", nameof(FlashKey));
+
+    public bool GossipListOpen => _gossipListOpen;
+
+    public ObservableCollection<GossipListRowViewModel> GossipRows { get; private set; } = [];
+
+    public GossipListRowViewModel GossipRowAt(int index) =>
+        index >= 0 && index < GossipRows.Count ? GossipRows[index] : GossipListRowViewModel.Empty;
+
+    public string GossipJunkText => _gossip.Junk == 0 ? ""
+        : $"{_gossip.Junk} junk {(_gossip.Junk == 1 ? "hint" : "hints")} not listed.";
+
+    public void OpenGossipList() => Set(ref _gossipListOpen, true, nameof(GossipListOpen));
+
+    public void CloseGossipList() => Set(ref _gossipListOpen, false, nameof(GossipListOpen));
+
+    private void RebuildGossipList()
+    {
+        var rows = new ObservableCollection<GossipListRowViewModel>();
+        foreach (var (group, title) in new[]
+                 {
+                     (GossipHintGroup.Paths, "Paths"), (GossipHintGroup.Foolish, "Foolish"),
+                     (GossipHintGroup.Items, "Items"), (GossipHintGroup.OtherWorlds, "Other players' worlds"),
+                 })
+        {
+            var entries = _gossip.Entries.Where(entry => entry.Group == group).ToList();
+            if (entries.Count == 0)
+            {
+                continue;
+            }
+
+            rows.Add(new GossipListRowViewModel(title, "", "", null, false, false));
+            foreach (var entry in entries)
+            {
+                var other = group == GossipHintGroup.OtherWorlds;
+                rows.Add(new GossipListRowViewModel("", Sentence(entry, other), string.Join(" · ", entry.Stones), entry,
+                                                    !other && entry.Hint.Checks.Count > 0, other));
+            }
+        }
+
+        GossipRows = rows;
+        Raise(nameof(GossipRows));
+        Raise(nameof(GossipJunkText));
+    }
+
+    private static string Sentence(GossipHintEntry entry, bool other)
+    {
+        var rich = HintText.Rich(entry.Hint.Text, entry.Hint.StoneGame);
+        if (other || entry.Hint.Region is not { Text.Length: > 0 } region)
+        {
+            return rich;
+        }
+
+        var fragment = HintText.Rich(region.Text, entry.Hint.StoneGame);
+        var at = rich.IndexOf(fragment, StringComparison.Ordinal);
+        return at < 0 ? rich : $"{rich[..at]}<a href=\"region\">{fragment}</a>{rich[(at + fragment.Length)..]}";
+    }
+
+    private static string RegionName(GossipHintRegion region)
+    {
+        var name = HintText.Plain(region.Text);
+        foreach (var article in new[] { "the ", "a ", "an " })
+        {
+            if (name.StartsWith(article, StringComparison.Ordinal))
+            {
+                return name[article.Length..];
+            }
+        }
+
+        return name;
+    }
+
+    private TrackerView GameView(Game game) =>
+        _scope.CurrentGame == game && _views.Contains(TrackerView.CurrentGame) ? TrackerView.CurrentGame
+        : game == Game.Oot ? TrackerView.Oot : TrackerView.Mm;
+
+    private void UnreachableNotice(Game game)
+    {
+        _gossipNotice = UnlockStone(game) is { Length: > 0 } stone
+            ? $"Find the {stone} to see that place."
+            : "You cannot see that place with this session's tracker rule.";
+        Raise(nameof(GossipNotice));
+    }
+
+    public void ShowGossipRegion(int index)
+    {
+        if (GossipRowAt(index).Entry?.Hint.Region is not { Text.Length: > 0 } region)
+        {
+            return;
+        }
+
+        var game = region.Name.StartsWith("MM_", StringComparison.Ordinal) ? Game.Mm : Game.Oot;
+        var here = _views.Contains(TrackerView.CurrentArea) && _scope.CurrentPlaceId is { } place
+                   && _allChecks.Any(row => row.Region == region.Name && row.Places.Contains(place));
+        CloseGossipList();
+        if (LevelOf(game) != TrackerLevel.Game)
+        {
+            if (!here)
+            {
+                UnreachableNotice(game);
+                return;
+            }
+
+            _preferredView = TrackerView.CurrentArea;
+        }
+        else if (!(_view == TrackerView.CurrentArea ? here : ViewShows(game)))
+        {
+            _preferredView = here ? TrackerView.CurrentArea : GameView(game);
+        }
+
+        _gossipRegion = region;
+        _gossipFilter |= 1 << RegionBit;
+        RaiseGossipFilter();
+        UpdateView();
+        FiltersChanged();
+    }
+
+    public void ShowGossipCheck(int index)
+    {
+        if (GossipRowAt(index) is not { CanShowCheck: true, Entry: { } entry })
+        {
+            return;
+        }
+
+        var check = entry.Hint.Checks[0];
+        var key = Identity.CheckKey(check.Game, check.CheckId);
+        CloseGossipList();
+        if (_allChecks.FirstOrDefault(row => KeyOf(row) == key) is not { } target)
+        {
+            return;
+        }
+
+        var here = _views.Contains(TrackerView.CurrentArea) && _scope.CurrentPlaceId is { } place
+                   && target.Places.Contains(place);
+        if (LevelOf(check.Game) != TrackerLevel.Game && !here)
+        {
+            UnreachableNotice(check.Game);
+            return;
+        }
+
+        if (!(_view == TrackerView.CurrentArea ? here : ViewShows(check.Game)))
+        {
+            _preferredView = here ? TrackerView.CurrentArea : GameView(check.Game);
+        }
+
+        ClearGossipSelections();
+        UpdateView();
+        _filterText = target.Name.StartsWith("OOT ", StringComparison.Ordinal) ? target.Name[4..]
+            : target.Name.StartsWith("MM ", StringComparison.Ordinal) ? target.Name[3..]
+            : target.Name;
+        Raise(nameof(FilterText));
+        Raise(nameof(EmptyListText));
+        FiltersChanged();
+        _flashKey = RowKey(target);
+        Raise(nameof(FlashKey));
+    }
+
     public string FilterText
     {
         get => _filterText;
@@ -618,7 +1082,18 @@ public sealed class TrackerTabViewModel : ViewModelBase
         _onlyInLogic = false;
         Raise(nameof(HideCollected));
         Raise(nameof(OnlyInLogic));
+        ClearGossipSelections();
         FiltersChanged();
+    }
+
+    private void ClearGossipSelections()
+    {
+        _hideMarked = false;
+        _gossipFilter = 0;
+        _gossipRegion = null;
+        Raise(nameof(HideMarkedFoolish));
+        RaiseGossipFilter();
+        Raise(nameof(ShowGossipFilter));
     }
 
     private static string Fold(string text) =>
@@ -638,13 +1113,15 @@ public sealed class TrackerTabViewModel : ViewModelBase
     private List<CheckRowViewModel> FilterChecks()
     {
         var terms = SearchTerms();
-        var matches = _allChecks.Where(r => InScope(r) && MatchesContents(r) && MatchesSearch(r, terms)).ToList();
+        var matches = _allChecks
+            .Where(r => InScope(r) && MatchesContents(r) && MatchesRegion(r) && MatchesSearch(r, terms))
+            .ToList();
 
-        var rows = matches.Where(PassesToggles).ToList();
+        var rows = matches.Where(r => PassesToggles(r) && PassesGossip(r)).ToList();
 
-        var hidden = matches.Count(r =>
-            terms.Length > 0 || (r.GameTag == "OOT" ? _ootContentFilter : _mmContentFilter) != 0) - rows.Count(r =>
-            terms.Length > 0 || (r.GameTag == "OOT" ? _ootContentFilter : _mmContentFilter) != 0);
+        bool Noted(CheckRowViewModel r) => terms.Length > 0 || _gossipRegion is not null
+                                           || (r.GameTag == "OOT" ? _ootContentFilter : _mmContentFilter) != 0;
+        var hidden = matches.Count(Noted) - rows.Count(Noted);
         if (hidden != _hiddenMatches)
         {
             _hiddenMatches = hidden;
@@ -785,6 +1262,10 @@ public sealed class TrackerTabViewModel : ViewModelBase
         }
 
         RefreshContentLabels();
+        RefreshGossipLabels();
+        Raise(nameof(ShowGossipFilter));
+        Raise(nameof(ShowHideMarked));
+        Raise(nameof(HideMarkedText));
         Raise(nameof(SummaryText));
         Raise(nameof(CollectedFraction));
         Raise(nameof(InLogicText));
@@ -793,6 +1274,7 @@ public sealed class TrackerTabViewModel : ViewModelBase
 
     public void NotifyCheckStatesChanged()
     {
+        ApplyGossipMarks();
         RaiseListChanged();
         if (_hintRow is not null)
         {

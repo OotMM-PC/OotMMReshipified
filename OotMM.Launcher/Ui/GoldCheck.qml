@@ -5,6 +5,7 @@ AbstractButton {
     id: control
 
     property color tint: theme.accent
+    property color ink: theme.goldInk
     property bool on: false
     property bool wrap: true
 
@@ -42,7 +43,7 @@ AbstractButton {
             anchors.centerIn: parent
             text: "✓"
             visible: control.on
-            color: theme.goldInk
+            color: control.ink
             font.pixelSize: 12
             font.bold: true
         }

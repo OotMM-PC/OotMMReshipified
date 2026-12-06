@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
+import QtQuick.Templates as T
 import Ui
 
 ApplicationWindow {
@@ -39,6 +40,22 @@ ApplicationWindow {
     Loader {
         anchors.fill: parent
         sourceComponent: win.mainVm.isRuntime ? runtimeView : configView
+
+        readonly property T.ToolTip sharedTip: ToolTip.toolTip
+
+        function tipScale() {
+            const p = sharedTip.parent
+            return p.mapToItem(null, 1, 0).x - p.mapToItem(null, 0, 0).x
+        }
+
+        Component.onCompleted: {
+            sharedTip.popupType = Popup.Window
+            sharedTip.implicitWidth = Qt.binding(() => Math.min(360,
+                sharedTip.implicitContentWidth + sharedTip.leftPadding + sharedTip.rightPadding))
+            sharedTip.x = Qt.binding(() => sharedTip.parent
+                ? (sharedTip.parent.width - sharedTip.width / tipScale()) / 2 : 0)
+            sharedTip.y = Qt.binding(() => sharedTip.parent ? -(sharedTip.height + 3) / tipScale() : 0)
+        }
     }
 
     Component {

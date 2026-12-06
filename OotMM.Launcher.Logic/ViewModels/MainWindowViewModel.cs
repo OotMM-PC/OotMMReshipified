@@ -179,6 +179,7 @@ public sealed class MainWindowViewModel : ViewModelBase
             CheckInfo = _settings.HostCheckInfo,
             EntranceMap = _settings.HostEntranceMap,
             Hints = _settings.HostHints,
+            CrossWorldHints = _settings.HostCrossWorldHints,
             Traps = _settings.Traps.Normalized(),
         };
         var engine = new OotMM.Core.Relay.RelayEngine(storeDir, rules);

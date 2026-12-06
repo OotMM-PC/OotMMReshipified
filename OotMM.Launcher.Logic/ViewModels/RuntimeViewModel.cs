@@ -391,7 +391,8 @@ public sealed class RuntimeViewModel : ViewModelBase
         if (_coordinator.HintRevision != _seenHintRevision)
         {
             _seenHintRevision = _coordinator.HintRevision;
-            Tracker.SetGossip(GossipHintFacts.From(_coordinator.ReadHints, _coordinator.Session.Seed.PlayerId),
+            Tracker.SetGossip(GossipHintFacts.From(_coordinator.ReadHints, _coordinator.Session.Seed.PlayerId,
+                                                   _coordinator.ReceivedFrom, _coordinator.SentTo),
                               _coordinator.FoolishMarks.ToHashSet());
         }
 

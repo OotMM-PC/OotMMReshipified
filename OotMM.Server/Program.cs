@@ -52,7 +52,8 @@ foreach (var arg in args)
             Console.WriteLine("OoTMM dedicated multiworld server (protocol v4)\n"
                               + "usage: ootmm_server [port] [--pvp] [--friendly-fire] [--pvp-damage=<percent>]\n"
                               + "                    [--death-link=off|team|global] [--tracker=<preset>]\n"
-                              + "                    [--check-info=off|stone|always] [--no-entrance-map] [--no-hints]\n"
+                              + "                    [--check-info=off|hints|hintsThenStone|stone|always]\n"
+                              + "                    [--cross-world-hints] [--no-entrance-map] [--no-hints]\n"
                               + "       ootmm_server --register-manifest [--world-state <dir>]\n"
                               + "                    <player1-seed> ... <playerN-seed>\n\n"
                               + "Normal settings load from server.properties next to the executable.");
@@ -71,6 +72,9 @@ foreach (var arg in args)
             continue;
         case "--no-hints":
             config.Rules.Hints = false;
+            continue;
+        case "--cross-world-hints":
+            config.Rules.CrossWorldHints = true;
             continue;
     }
 
@@ -250,7 +254,7 @@ file sealed class ServerProperties
                         $"[server] server.properties line {lineNo}: invalid pvp-damage value '{value}' (expected {PvpDamage.MinPercent}-{PvpDamage.MaxPercent})");
                     break;
                 case "pvp" or "friendly-fire" or "timer-enabled" or "manifest-bootstrap" or "entrance-map"
-                    or "hints":
+                    or "hints" or "cross-world-hints":
                 {
                     var lowered = value.ToLowerInvariant();
                     var parsed = lowered is "true" or "1" or "yes" or "on";
@@ -268,6 +272,7 @@ file sealed class ServerProperties
                         case "manifest-bootstrap": config.Rules.AllowManifestBootstrap = parsed; break;
                         case "entrance-map": config.Rules.EntranceMap = parsed; break;
                         case "hints": config.Rules.Hints = parsed; break;
+                        case "cross-world-hints": config.Rules.CrossWorldHints = parsed; break;
                         default: config.Rules.TimerEnabled = parsed; break;
                     }
 
@@ -386,6 +391,9 @@ file sealed class ServerProperties
                 + "# owned. stone: contents filters once that game's Stone of Agony is owned. always: contents\n"
                 + "# filters from the start.\n"
                 + $"check-info={CheckInfos.Tag(config.Rules.CheckInfo)}\n\n"
+                + "# With check-info hints or hintsThenStone: a gossip hint a player reads about another\n"
+                + "# player's world is also given to that player, now or when they next join.\n"
+                + $"cross-world-hints={(config.Rules.CrossWorldHints ? "true" : "false")}\n\n"
                 + "# Whether players may use the launcher's Map tab, which marks each shuffled\n"
                 + "# entrance once they have gone through it. A server rule; players cannot override it.\n"
                 + $"entrance-map={(config.Rules.EntranceMap ? "true" : "false")}\n\n"

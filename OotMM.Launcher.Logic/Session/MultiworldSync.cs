@@ -102,6 +102,9 @@ public sealed class MultiworldSync : IDisposable
     /// <summary>Whether the server allows the tracker's hint buttons; null until its rules arrive.</summary>
     public bool? Hints { get; private set; }
 
+    /// <summary>Whether the server gives hints about a world to its player; null until its rules arrive.</summary>
+    public bool? CrossWorldHints { get; private set; }
+
     public TrapTuning Traps { get; private set; } = new();
     public bool TimerEnabled { get; private set; } = true;
     public int TimerMin { get; private set; }
@@ -159,6 +162,9 @@ public sealed class MultiworldSync : IDisposable
     public event Action<string>? ModelLineReceived;
     public event Action? SyncChanged;
     public event Action? AutoHostWanted;
+    public event Action? WentLive;
+    public event Action<string>? HintShareReceived;
+    public event Action<Game, uint>? HintShareStored;
 
     public void PumpPresence()
     {
@@ -292,7 +298,13 @@ public sealed class MultiworldSync : IDisposable
 
             if (FactLog.DecodeLive(line))
             {
+                var wasLive = Live;
                 Live = true;
+                if (!wasLive)
+                {
+                    WentLive?.Invoke();
+                }
+
                 continue;
             }
 
@@ -347,6 +359,13 @@ public sealed class MultiworldSync : IDisposable
                     EntranceMap = ReadHostRule(
                         line, "entranceMap", EntranceMap, "The server has turned the entrance map off.");
                     Hints = ReadHostRule(line, "hints", Hints, "The server has turned hints off.");
+                    var crossWorldHints = line.Contains("\"crossWorldHints\":true", StringComparison.Ordinal);
+                    if (CrossWorldHints is { } known && known != crossWorldHints)
+                    {
+                        EventLogged?.Invoke(crossWorldHints ? "The server turned shared hints on." : "The server turned shared hints off.", true);
+                    }
+
+                    CrossWorldHints = crossWorldHints;
                     var rules = new List<string>();
                     if (Pvp)
                     {
@@ -385,6 +404,23 @@ public sealed class MultiworldSync : IDisposable
             if (type == RelayProtocol.WorldFlag)
             {
                 forActiveGame.Add(line);
+                continue;
+            }
+
+            if (type == RelayProtocol.HintShare)
+            {
+                HintShareReceived?.Invoke(line);
+                continue;
+            }
+
+            if (type == RelayProtocol.HintShareStored)
+            {
+                if (GameInfo.TryFromSeedTag(RelayProtocol.ExtractStringField(line, "stoneGame")) is { } stoneGame
+                    && RelayProtocol.ExtractIntField(line, "stoneKey", -1) is var stoneKey and >= 0)
+                {
+                    HintShareStored?.Invoke(stoneGame, (uint)stoneKey);
+                }
+
                 continue;
             }
 
@@ -475,6 +511,8 @@ public sealed class MultiworldSync : IDisposable
             _relay.QueueLine(global);
         }
     }
+
+    public void SubmitHintShare(string frame) => _relay.QueueLine(frame);
 
     public void SubmitDeathLink()
     {

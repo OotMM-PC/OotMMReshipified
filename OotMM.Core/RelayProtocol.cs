@@ -21,6 +21,8 @@ public static class RelayProtocol
     public const string AdminUnlockAll = "OOTMM_ADMIN_UNLOCK_ALL";
     public const string AdminUnlockCheck = "OOTMM_ADMIN_UNLOCK_CHECK";
     public const string WorldFlag = "OOTMM_WORLD_FLAG";
+    public const string HintShare = "OOTMM_HINT_SHARE";
+    public const string HintShareStored = "OOTMM_HINT_SHARE_STORED";
 
     public const string CheckComplete = "OOTMM_CHECK_COMPLETE";
     public const string GiveItem = "OOTMM_GIVE_ITEM";

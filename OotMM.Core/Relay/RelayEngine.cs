@@ -37,6 +37,7 @@ public sealed class RelayEngine
     private readonly Lock _commandLock = new();
     private readonly List<ClientConn> _clients = [];
     private readonly Dictionary<string, V4RoomStore> _rooms = [];
+    private readonly Dictionary<string, HintShareStore> _hintStores = [];
     private readonly Dictionary<string, string> _progressSeeds = [];
     private readonly Dictionary<string, Dictionary<int, SeedManifestRegistration>> _manifests = [];
     private readonly Dictionary<string, Dictionary<int, (string Name, List<string> CheckIds)>> _catalogs = [];
@@ -292,6 +293,7 @@ public sealed class RelayEngine
         + $",\"contentFilters\":{(CheckInfos.ContentFilters(_rules.CheckInfo) ? "true" : "false")}"
         + $",\"entranceMap\":{(_rules.EntranceMap ? "true" : "false")}"
         + $",\"hints\":{(_rules.Hints ? "true" : "false")}"
+        + $",\"crossWorldHints\":{(_rules.CrossWorldHints ? "true" : "false")}"
         + $",\"traps\":{_rules.Traps.ToMetaJson()}}}\n";
 
     private bool ReceiveFrom(ClientConn client)
@@ -552,7 +554,8 @@ public sealed class RelayEngine
     {
         var sideChannel = type is PresencePackets.PlayerState or PresencePackets.PvpHit
             or PresencePackets.DeathLink or PresencePackets.ModAnnounce
-            or PresencePackets.ModRequest or PresencePackets.ModChunk or RelayProtocol.WorldFlag;
+            or PresencePackets.ModRequest or PresencePackets.ModChunk or RelayProtocol.WorldFlag
+            or RelayProtocol.HintShare;
         if (!sideChannel)
         {
             Log($"[relay] dropped non-v4 frame '{type}' from v4 client '{c.Name}'");
@@ -596,6 +599,12 @@ public sealed class RelayEngine
             return;
         }
 
+        if (type == RelayProtocol.HintShare)
+        {
+            HandleHintShare(c, line);
+            return;
+        }
+
         Broadcast(c.Room, line + "\n", except: c);
     }
 
@@ -615,7 +624,80 @@ public sealed class RelayEngine
             c.QueueWire(store.Lines[index] + "\n");
         }
 
+        if (!c.HintsDelivered)
+        {
+            DeliverHints(c);
+        }
+
         c.QueueWire(FactLog.EncodeLive() + "\n");
+    }
+
+    private bool SharingHints => _rules.CrossWorldHints && CheckInfos.UsesHints(_rules.CheckInfo);
+
+    private void HandleHintShare(ClientConn c, string line)
+    {
+        if (!SharingHints || HintShare.Parse(line) is not { } share || HintShare.Encode(share) is not { } canonical)
+        {
+            return;
+        }
+
+        var store = HintStore(c.Progress);
+        if (!store.Load(_storeDir, c.Progress))
+        {
+            Log("[relay] hint store unavailable; hint share not acknowledged");
+            return;
+        }
+
+        if (!store.Contains(share.Key))
+        {
+            if (!store.Append(_storeDir, c.Progress, share, canonical))
+            {
+                Log("[relay] durable hint share append failed; not acknowledged");
+                return;
+            }
+
+            foreach (var client in _clients)
+            {
+                if (client != c && client.Progress == c.Progress && client.PlayerId == share.TargetPlayer)
+                {
+                    client.QueueWire(canonical + "\n");
+                }
+            }
+        }
+
+        c.QueueWire(HintShare.StoredLine(share.Hint.StoneGame, share.Hint.StoneKey) + "\n");
+    }
+
+    private void DeliverHints(ClientConn c)
+    {
+        if (!SharingHints || c.Progress.Length == 0)
+        {
+            return;
+        }
+
+        var store = HintStore(c.Progress);
+        if (!store.Load(_storeDir, c.Progress))
+        {
+            Log($"[relay] hint store unavailable; hints not delivered to '{c.Name}'");
+            return;
+        }
+
+        c.HintsDelivered = true;
+        foreach (var line in store.LinesFor(c.PlayerId))
+        {
+            c.QueueWire(line + "\n");
+        }
+    }
+
+    private HintShareStore HintStore(string progress)
+    {
+        if (!_hintStores.TryGetValue(progress, out var store))
+        {
+            store = new HintShareStore();
+            _hintStores[progress] = store;
+        }
+
+        return store;
     }
 
     private void HandleFactPublish(ClientConn c, string line)
@@ -713,6 +795,19 @@ public sealed class RelayEngine
         Log($"[relay] injected into room {room} ({sent} clients): {line}");
     }
 
+    private void DeliverHintsIfStarted(bool wasSharing)
+    {
+        if (wasSharing || !SharingHints)
+        {
+            return;
+        }
+
+        foreach (var client in _clients)
+        {
+            DeliverHints(client);
+        }
+    }
+
     private void RunCommand(string raw)
     {
         var parts = raw.Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -734,7 +829,8 @@ public sealed class RelayEngine
                     + "  /teleport <session-id> <who> <dest>       teleport a player\n"
                     + "  /say <session-id> <message...>            broadcast a chat line to a room\n"
                     + "  /rule tracker <preset>                    off, area, areaThenGame, noneThenArea, noneThenGame, all\n"
-                    + "  /rule check-info <mode>                   off, stone, always");
+                    + "  /rule check-info <mode>                   off, hints, hintsThenStone, stone, always\n"
+                    + "  /rule cross-world-hints <on|off>          give hints about a world to its player");
                 return;
             case "/list-sessions":
                 ListSessions();
@@ -793,7 +889,9 @@ public sealed class RelayEngine
             case "/rule" when parts.Length >= 3 && parts[1] == "check-info":
                 if (CheckInfos.Parse(parts[2]) is { } info)
                 {
+                    var wasSharing = SharingHints;
                     _rules.CheckInfo = info;
+                    DeliverHintsIfStarted(wasSharing);
                 }
                 else
                 {
@@ -801,8 +899,21 @@ public sealed class RelayEngine
                 }
 
                 return;
+            case "/rule" when parts.Length >= 3 && parts[1] == "cross-world-hints":
+                if (parts[2] is "on" or "off")
+                {
+                    var wasSharing = SharingHints;
+                    _rules.CrossWorldHints = parts[2] == "on";
+                    DeliverHintsIfStarted(wasSharing);
+                }
+                else
+                {
+                    Log($"[relay] cross-world-hints takes on or off, not '{parts[2]}'");
+                }
+
+                return;
             case "/rule":
-                Log("[relay] usage: /rule tracker <preset> or /rule check-info <mode> — /help lists the values");
+                Log("[relay] usage: /rule tracker <preset>, /rule check-info <mode> or /rule cross-world-hints <on|off> — /help lists the values");
                 return;
             default:
                 Log($"[relay] unknown command '{parts[0]}' — /help lists commands");
@@ -1020,6 +1131,7 @@ public sealed class RelayEngine
         public int PlayerCount { get; set; }
         public string SettingsHash { get; set; } = "";
         public string TeamId { get; set; } = "";
+        public bool HintsDelivered { get; set; }
         public bool CloseAfterFlush { get; set; }
         public bool OutboundOverflow { get; private set; }
         public int OutboundBytes { get; private set; }

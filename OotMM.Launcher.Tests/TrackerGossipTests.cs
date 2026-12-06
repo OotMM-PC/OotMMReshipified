@@ -155,6 +155,21 @@ public sealed class TrackerGossipTests
     }
 
     [Fact]
+    public void SharedHintsNameWhoGaveThemAndWhoWasGivenThem()
+    {
+        var tracker = Tracker();
+        var given = Read[1];
+        var other = Read[3];
+        tracker.SetGossip(GossipHintFacts.From(Read, 1, hint => hint == given ? 2 : 0, hint => hint == other ? 2 : 0),
+                          new HashSet<string>());
+        tracker.GossipFilterMask = -1;
+
+        Assert.Equal("Player 2 at their Gossip 2", tracker.GossipRows[RowOf(tracker, "foolish choice")].Stones);
+        Assert.EndsWith(" · sent to Player 2", tracker.GossipRows[RowOf(tracker, "Clock Town")].Stones);
+        Assert.Equal("Gossip 1", tracker.GossipRows[RowOf(tracker, "on the way")].Stones);
+    }
+
+    [Fact]
     public void ARegionLinkShowsOnlyThatRegionUntilItIsCleared()
     {
         var tracker = Tracker();

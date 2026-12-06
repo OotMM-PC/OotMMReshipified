@@ -884,7 +884,8 @@ public sealed class TrackerTabViewModel : ViewModelBase
             foreach (var entry in entries)
             {
                 var other = group == GossipHintGroup.OtherWorlds;
-                rows.Add(new GossipListRowViewModel("", Sentence(entry, other), string.Join(" · ", entry.Stones), entry,
+                var stones = string.Join(" · ", entry.Stones) + (entry.SentTo > 0 ? $" · sent to Player {entry.SentTo}" : "");
+                rows.Add(new GossipListRowViewModel("", Sentence(entry, other), stones, entry,
                                                     !other && entry.Hint.Checks.Count > 0, other));
             }
         }

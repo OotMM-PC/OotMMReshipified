@@ -30,6 +30,7 @@ public sealed class ConfigViewModel : ViewModelBase
     private int _hostCheckInfo = (int)OotMM.Core.Relay.CheckInfo.Hints;
     private bool _hostEntranceMap = true;
     private bool _hostHints = true;
+    private bool _hostCrossWorldHints;
     private string _multiworldAddress = "";
     private string _playerName = "";
     private string _statusMessage = "";
@@ -68,6 +69,7 @@ public sealed class ConfigViewModel : ViewModelBase
         _hostCheckInfo = (int)settings.HostCheckInfo;
         _hostEntranceMap = settings.HostEntranceMap;
         _hostHints = settings.HostHints;
+        _hostCrossWorldHints = settings.HostCrossWorldHints;
         MmCard.PortAdultModel = settings.PortOotAdultModel;
         MmCard.PortChildModel = settings.PortOotChildModel;
         _multiworldAddress = settings.MultiworldAddress;
@@ -330,6 +332,18 @@ public sealed class ConfigViewModel : ViewModelBase
         set
         {
             if (Set(ref _hostHints, value))
+            {
+                FormChanged();
+            }
+        }
+    }
+
+    public bool HostCrossWorldHints
+    {
+        get => _hostCrossWorldHints;
+        set
+        {
+            if (Set(ref _hostCrossWorldHints, value))
             {
                 FormChanged();
             }
@@ -811,6 +825,7 @@ public sealed class ConfigViewModel : ViewModelBase
         _settings.HostCheckInfo = (OotMM.Core.Relay.CheckInfo)HostCheckInfo;
         _settings.HostEntranceMap = HostEntranceMap;
         _settings.HostHints = HostHints;
+        _settings.HostCrossWorldHints = HostCrossWorldHints;
         _settings.Traps = Traps.Current;
         _settings.PortOotAdultModel = MmCard.PortAdultModel;
         _settings.PortOotChildModel = MmCard.PortChildModel;

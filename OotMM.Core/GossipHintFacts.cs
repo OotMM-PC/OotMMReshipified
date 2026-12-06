@@ -9,7 +9,7 @@ public enum GossipHintGroup
 }
 
 /// <summary>One listed hint; identical sentences read at several stones share an entry.</summary>
-public sealed record GossipHintEntry(GossipHint Hint, GossipHintGroup Group, IReadOnlyList<string> Stones);
+public sealed record GossipHintEntry(GossipHint Hint, GossipHintGroup Group, IReadOnlyList<string> Stones, int SentTo = 0);
 
 public sealed class GossipHintFacts
 {
@@ -54,13 +54,14 @@ public sealed class GossipHintFacts
         _ => hint.Region?.World == playerId,
     };
 
-    public static GossipHintFacts From(IReadOnlyList<GossipHint> readOldestFirst, int playerId)
+    public static GossipHintFacts From(IReadOnlyList<GossipHint> readOldestFirst, int playerId,
+                                       Func<GossipHint, int>? receivedFrom = null, Func<GossipHint, int>? sentTo = null)
     {
         var paths = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         var foolish = new HashSet<string>(StringComparer.Ordinal);
         var items = new Dictionary<string, string>(StringComparer.Ordinal);
         var entries = new List<GossipHintEntry>();
-        var byText = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var byText = new Dictionary<string, int>(StringComparer.Ordinal);
         var junk = 0;
         for (var i = readOldestFirst.Count - 1; i >= 0; i--)
         {
@@ -71,22 +72,28 @@ public sealed class GossipHintFacts
                 continue;
             }
 
-            var stone = StoneName(hint.Stone);
-            if (byText.TryGetValue(hint.Text, out var stones))
+            var from = receivedFrom?.Invoke(hint) ?? 0;
+            var stone = from > 0 ? $"Player {from} at their {StoneName(hint.Stone)}" : StoneName(hint.Stone);
+            var sent = sentTo?.Invoke(hint) ?? 0;
+            if (byText.TryGetValue(hint.Text, out var index))
             {
-                stones.Add(stone);
+                ((List<string>)entries[index].Stones).Add(stone);
+                if (sent > 0)
+                {
+                    entries[index] = entries[index] with { SentTo = sent };
+                }
+
                 continue;
             }
 
-            stones = [stone];
-            byText[hint.Text] = stones;
+            byText[hint.Text] = entries.Count;
             var ours = IsAboutWorld(hint, playerId);
             entries.Add(new GossipHintEntry(hint, !ours ? GossipHintGroup.OtherWorlds : hint.Kind switch
             {
                 GossipHintKind.Path => GossipHintGroup.Paths,
                 GossipHintKind.Foolish => GossipHintGroup.Foolish,
                 _ => GossipHintGroup.Items,
-            }, stones));
+            }, new List<string> { stone }, sent));
             if (!ours)
             {
                 continue;

@@ -60,6 +60,9 @@ public sealed class SessionCoordinator : IDisposable
     private readonly Dictionary<string, int> _renewalGrants = new(StringComparer.Ordinal);
     private readonly HashSet<string> _discoveredEntrances = new(StringComparer.Ordinal);
     private readonly List<string> _readHints = [];
+    private readonly Dictionary<string, (HintShare Share, string Line)> _receivedHints = new(StringComparer.Ordinal);
+    private readonly List<(HintShare Share, string Line)> _unsavedReceivedHints = [];
+    private readonly HashSet<string> _sentHints = new(StringComparer.Ordinal);
     private readonly HashSet<string> _foolishMarks = new(StringComparer.Ordinal);
     private readonly EntranceMap? _entranceMap;
 
@@ -97,11 +100,29 @@ public sealed class SessionCoordinator : IDisposable
                 _stateDirty = true;
                 _ipcSettingsDirty = true;
             };
+            var sharing = false;
             _multiworld.RulesChanged += () =>
             {
                 SpeedPercent = _speedPercent;
                 _ipcSettingsDirty = true;
+                if (SharingHints != sharing)
+                {
+                    sharing = SharingHints;
+                    HintRevision++;
+                    ShareReadHints();
+                }
+
                 StateChanged?.Invoke();
+            };
+            _multiworld.WentLive += ShareReadHints;
+            _multiworld.HintShareReceived += OnHintShareReceived;
+            _multiworld.HintShareStored += (game, stoneKey) =>
+            {
+                if (_sentHints.Add(HintKey(game, stoneKey)))
+                {
+                    HintRevision++;
+                    StateChanged?.Invoke();
+                }
             };
             if (_modelSync is not null)
             {
@@ -285,11 +306,20 @@ public sealed class SessionCoordinator : IDisposable
 
     public int EntranceRevision { get; private set; }
 
-    /// <summary>Gossip hints read in this seed, oldest first.</summary>
+    /// <summary>Gossip hints read in this seed, oldest first, with hints other players shared while the server allows it.</summary>
     public IReadOnlyList<GossipHint> ReadHints => _readHints
+        .Where(key => SharingHints || !_receivedHints.ContainsKey(key))
         .Select(HintAt)
         .OfType<GossipHint>()
         .ToList();
+
+    private bool SharingHints => _multiworld is { CrossWorldHints: true, CheckInfo: { } info } && Core.Relay.CheckInfos.UsesHints(info);
+
+    public int ReceivedFrom(GossipHint hint) =>
+        _receivedHints.Values.FirstOrDefault(entry => ReferenceEquals(entry.Share.Hint, hint)).Share?.SourcePlayer ?? 0;
+
+    public int SentTo(GossipHint hint) =>
+        _sentHints.Contains(HintKey(hint.StoneGame, hint.StoneKey)) && ReceivedFrom(hint) == 0 ? hint.TargetWorld : 0;
 
     public IReadOnlySet<string> FoolishMarks => _foolishMarks;
 
@@ -332,6 +362,11 @@ public sealed class SessionCoordinator : IDisposable
 
     private GossipHint? HintAt(string key)
     {
+        if (_receivedHints.TryGetValue(key, out var received))
+        {
+            return received.Share.Hint;
+        }
+
         var tag = GameIpcProtocol.SplitCheckKey(key, out var stone);
         return GameInfo.TryFromSeedTag(tag) is { } game
                && uint.TryParse(stone, System.Globalization.NumberStyles.None,
@@ -542,6 +577,9 @@ public sealed class SessionCoordinator : IDisposable
         _entranceMap?.Reset();
         EntranceRevision++;
         _readHints.Clear();
+        _receivedHints.Clear();
+        _unsavedReceivedHints.Clear();
+        _sentHints.Clear();
         _foolishMarks.Clear();
         HintRevision++;
         ok &= _inventory.TryClearDebugAdjustments();
@@ -775,6 +813,7 @@ public sealed class SessionCoordinator : IDisposable
         if (DateTime.UtcNow >= _unsavedRetryAt)
         {
             RetryUnsavedChecks();
+            RetryUnsavedHints();
         }
         _multiworld?.Tick(CompletedChecks, ActiveInbox);
         if (_multiworld is not null)
@@ -991,6 +1030,20 @@ public sealed class SessionCoordinator : IDisposable
                 }
             }
 
+            if (doc.RootElement.TryGetProperty("receivedHints", out var received)
+                && received.ValueKind == System.Text.Json.JsonValueKind.Array)
+            {
+                foreach (var entry in received.EnumerateArray())
+                {
+                    if (entry.ValueKind == System.Text.Json.JsonValueKind.String
+                        && LocalShare(entry.GetString()!) is { } share
+                        && _receivedHints.TryAdd(share.Key, (share, entry.GetString()!)))
+                    {
+                        HintRevision++;
+                    }
+                }
+            }
+
             if (doc.RootElement.TryGetProperty("readHints", out var hints)
                 && hints.ValueKind == System.Text.Json.JsonValueKind.Array)
             {
@@ -1047,6 +1100,7 @@ public sealed class SessionCoordinator : IDisposable
             renewalGrants = _renewalGrants,
             discoveredEntrances = _discoveredEntrances.Order(StringComparer.Ordinal),
             readHints = _readHints,
+            receivedHints = _receivedHints.Values.Select(entry => entry.Line),
             foolishMarks = _foolishMarks.Order(StringComparer.Ordinal),
             sessionValues = _session.LogicalSlot is { } slot
                 ? new Dictionary<string, string> { ["ootmm.activeSlot"] = slot.ToString(System.Globalization.CultureInfo.InvariantCulture) }
@@ -1294,9 +1348,87 @@ public sealed class SessionCoordinator : IDisposable
 
             HintRevision++;
             StateChanged?.Invoke();
+            ShareReadHints();
         }
 
         _ipc?.Send(GameIpcProtocol.BuildHintAccepted(serial));
+    }
+
+    private void ShareReadHints()
+    {
+        if (_multiworld is not { Live: true } || !SharingHints)
+        {
+            return;
+        }
+
+        foreach (var key in _readHints)
+        {
+            if (!_receivedHints.ContainsKey(key) && !_sentHints.Contains(key)
+                && HintAt(key) is { } hint && HintShare.Build(_session.Seed, hint) is { } frame)
+            {
+                _multiworld.SubmitHintShare(frame);
+            }
+        }
+    }
+
+    private HintShare? LocalShare(string line)
+    {
+        if (HintShare.Parse(line) is not { } share || share.SeedId != _session.Seed.SeedId
+            || share.TeamId != _session.Seed.TeamId || share.TargetPlayer != _session.Seed.PlayerId)
+        {
+            return null;
+        }
+
+        var checks = share.Hint.Checks
+            .Where(check => ResolveLocalCheck(Identity.CheckKey(check.Game, check.CheckId)) is not null)
+            .ToList();
+        return share with { Hint = share.Hint with { Checks = checks } };
+    }
+
+    private void OnHintShareReceived(string line)
+    {
+        if (_ended || LocalShare(line) is not { } share || _receivedHints.ContainsKey(share.Key)
+            || _unsavedReceivedHints.Exists(entry => entry.Share.Key == share.Key))
+        {
+            return;
+        }
+
+        if (!StoreReceivedHint(share, line))
+        {
+            _unsavedReceivedHints.Add((share, line));
+            _unsavedRetryAt = DateTime.UtcNow.AddSeconds(1);
+        }
+    }
+
+    private bool StoreReceivedHint(HintShare share, string line)
+    {
+        _receivedHints[share.Key] = (share, line);
+        _readHints.Add(share.Key);
+        if (!SaveCompletedState())
+        {
+            _receivedHints.Remove(share.Key);
+            _readHints.Remove(share.Key);
+            return false;
+        }
+
+        HintRevision++;
+        StateChanged?.Invoke();
+        return true;
+    }
+
+    private void RetryUnsavedHints()
+    {
+        while (_unsavedReceivedHints.Count > 0)
+        {
+            var (share, line) = _unsavedReceivedHints[0];
+            if (!StoreReceivedHint(share, line))
+            {
+                _unsavedRetryAt = DateTime.UtcNow.AddSeconds(1);
+                return;
+            }
+
+            _unsavedReceivedHints.RemoveAt(0);
+        }
     }
 
     private void HandleLocation(GameLocation location)

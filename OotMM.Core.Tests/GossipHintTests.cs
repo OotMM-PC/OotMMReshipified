@@ -32,16 +32,22 @@ public sealed class GossipHintTests
         exact["checkWorld"] = 2;
         exact["items"] = new JsonArray(new JsonObject { ["itemName"] = "Hookshot" }, new JsonObject { ["itemName"] = "Bow" });
         exact["checks"] = new JsonArray(new JsonObject { ["checkId"] = "OOT_LOST_WOODS_TARGET", ["item"] = 1 });
+        exact["shared"] = new JsonObject { ["text"] = "%rBow%w is here" };
+        path["shared"] = new JsonObject { ["text"] = "Lost Woods is on the way", ["regionText"] = "Lost Woods", ["pathText"] = "way" };
         var seed = LoadWithHints([path, exact, Stone("junk", 7)]);
 
         var read = seed.GossipHintAt(Game.Oot, 3)!;
         Assert.Equal(GossipHintKind.Path, read.Kind);
         Assert.Equal(new GossipHintRegion("OOT_LOST_WOODS", "%rLost Woods%w", 1), read.Region);
         Assert.Equal("%gWay of the Hero%w", read.PathText);
+        Assert.Equal(new GossipHintShared("Lost Woods is on the way", "Lost Woods", "way"), read.Shared);
+        Assert.Equal(1, read.TargetWorld);
 
         var item = seed.GossipHintAt(Game.Mm, 0x45)!;
         Assert.Equal(2, item.CheckWorld);
         Assert.Equal([new GossipHintCheck(Game.Oot, "OOT_LOST_WOODS_TARGET", "Bow")], item.Checks);
+        Assert.Equal(new GossipHintShared("%rBow%w is here", "", ""), item.Shared);
+        Assert.Equal(2, item.TargetWorld);
 
         Assert.Equal(GossipHintKind.Junk, seed.GossipHintAt(Game.Oot, 7)!.Kind);
         Assert.Null(seed.GossipHintAt(Game.Mm, 3));
@@ -56,6 +62,7 @@ public sealed class GossipHintTests
         Assert.Equal(new GossipHintRegion("OOT_KAKARIKO", "", 1), hint.Region);
         Assert.Empty(hint.Checks);
         Assert.Empty(hint.PathText);
+        Assert.Null(hint.Shared);
     }
 
     [Fact]

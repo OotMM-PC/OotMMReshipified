@@ -444,15 +444,8 @@ public static class SeedLoader
                 throw new SeedLoadException("Seed gossip hints must be objects");
             }
 
-            var kind = OptionalString(entry, "type", "") switch
-            {
-                "path" => GossipHintKind.Path,
-                "foolish" => GossipHintKind.Foolish,
-                "item-exact" => GossipHintKind.ItemExact,
-                "item-region" => GossipHintKind.ItemRegion,
-                "junk" => GossipHintKind.Junk,
-                _ => throw new SeedLoadException("Seed gossip hint type is unknown"),
-            };
+            var kind = HintShare.KindOf(OptionalString(entry, "type", ""))
+                       ?? throw new SeedLoadException("Seed gossip hint type is unknown");
             var items = new List<string>();
             if (entry.TryGetProperty("items", out var itemArray) && itemArray.ValueKind == JsonValueKind.Array)
             {
@@ -474,9 +467,8 @@ public static class SeedLoader
                     }
 
                     var checkId = RequiredString(check, "checkId");
-                    var checkGame = checkId.StartsWith("MM_", StringComparison.Ordinal) ? Game.Mm
-                        : checkId.StartsWith("OOT_", StringComparison.Ordinal) ? Game.Oot
-                        : throw new SeedLoadException("Seed gossip hint checks must be OoT or MM check ids");
+                    var checkGame = HintShare.CheckGameOf(checkId)
+                        ?? throw new SeedLoadException("Seed gossip hint checks must be OoT or MM check ids");
                     checks.Add(new GossipHintCheck(checkGame, checkId, items[(int)i]));
                 }
             }
@@ -500,6 +492,11 @@ public static class SeedLoader
                 PathText = OptionalString(entry, "pathText", ""),
                 CheckWorld = (int)(OptionalU32(entry, "checkWorld") ?? 0),
                 Checks = checks,
+                Shared = entry.TryGetProperty("shared", out var shared) && shared.ValueKind == JsonValueKind.Object
+                    ? new GossipHintShared(RequiredString(shared, "text"),
+                                           OptionalString(shared, "regionText", ""),
+                                           OptionalString(shared, "pathText", ""))
+                    : null,
             });
         }
 

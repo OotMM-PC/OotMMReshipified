@@ -33,6 +33,8 @@ public sealed record GossipHintRegion(string Name, string Text, int World);
 
 public sealed record GossipHintCheck(Game Game, string CheckId, string ItemName);
 
+public sealed record GossipHintShared(string Text, string RegionText, string PathText);
+
 public sealed record GossipHint(Game StoneGame, uint StoneKey, string Stone, GossipHintKind Kind, string Text)
 {
     public GossipHintRegion? Region { get; init; }
@@ -43,6 +45,15 @@ public sealed record GossipHint(Game StoneGame, uint StoneKey, string Stone, Gos
     public int CheckWorld { get; init; }
 
     public IReadOnlyList<GossipHintCheck> Checks { get; init; } = [];
+
+    public GossipHintShared? Shared { get; init; }
+
+    public int TargetWorld => Kind switch
+    {
+        GossipHintKind.ItemExact => CheckWorld,
+        GossipHintKind.Junk => 0,
+        _ => Region?.World ?? 0,
+    };
 }
 
 public sealed record TrackerPlace(

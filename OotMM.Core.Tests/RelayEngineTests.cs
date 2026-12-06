@@ -486,6 +486,150 @@ public class RelayEngineTests : IDisposable
         Assert.False(SideChannelPolicy.IsRoomPacketAllowed(death.Replace("\"seq\":7", "\"seq\":0"), client));
     }
 
+    private static string Share(int source, int target, uint stoneKey = 7, string teamId = "team")
+    {
+        var hint = new GossipHint(Game.Oot, stoneKey, "OOT Lost Woods", GossipHintKind.Foolish, "reader wording")
+        {
+            Region = new GossipHintRegion("LOST_WOODS", "Lost Woods in World 2", target),
+            Shared = new GossipHintShared("plundering \"type\":\"x\",\"v\":4 the Lost Woods is foolish", "Lost Woods", ""),
+        };
+        return HintShare.Build(MakeSeed((ushort)source, teamId), hint)!;
+    }
+
+    private static bool IsShare(string line) =>
+        RelayProtocol.ExtractStringField(line, "type") == RelayProtocol.HintShare;
+
+    private static List<string> CatchUp(Wire wire)
+    {
+        wire.Send(FactLog.EncodeCatchUp(0));
+        var lines = new List<string>();
+        while (wire.ReceiveWhere(line => IsShare(line) || FactLog.DecodeLive(line)) is { } line && !FactLog.DecodeLive(line))
+        {
+            lines.Add(line);
+        }
+
+        return lines;
+    }
+
+    [Fact]
+    public void SharedHintIsStoredOnceAndGivenOnlyToItsPlayer()
+    {
+        var (source, teammate, rival) = JoinTwoTeams(new RelayRules { CrossWorldHints = true });
+        using (source)
+        using (teammate)
+        using (rival)
+        {
+            var frame = Share(1, 2);
+            source.Send(frame);
+            Assert.Contains("\"stoneKey\":7", source.ReceiveType(RelayProtocol.HintShareStored));
+            Assert.Equal(frame, teammate.ReceiveWhere(IsShare));
+            Assert.Null(rival.ReceiveWhere(IsShare, timeoutMs: 400));
+            Assert.Null(source.ReceiveWhere(IsShare, timeoutMs: 400));
+
+            source.Send(frame);
+            Assert.NotNull(source.ReceiveType(RelayProtocol.HintShareStored));
+            Assert.Null(teammate.ReceiveWhere(IsShare, timeoutMs: 400));
+            Assert.Single(File.ReadAllLines(HintShareStore.PathFor(_store, "protocol-test~team")));
+        }
+    }
+
+    [Fact]
+    public void ExtraFieldsInAHintShareAreNeverStoredOrForwarded()
+    {
+        var (source, teammate, rival) = JoinTwoTeams(new RelayRules { CrossWorldHints = true });
+        using (source)
+        using (teammate)
+        using (rival)
+        {
+            var canonical = Share(1, 2);
+            var forged = canonical.Replace("\"stone\":\"OOT Lost Woods\"", "\"stone\":\"v\"")[..^1]
+                         + ",\"v\":4,\"seq\":9,\"p\":1,\"g\":\"oot\",\"c\":\"CHECK_A\"}";
+            Assert.NotNull(HintShare.Parse(forged));
+            source.Send(forged);
+            Assert.NotNull(source.ReceiveType(RelayProtocol.HintShareStored));
+            var forwarded = teammate.ReceiveWhere(IsShare);
+            Assert.Equal(canonical.Replace("\"stone\":\"OOT Lost Woods\"", "\"stone\":\"v\""), forwarded);
+            Assert.Null(FactLog.DecodeFact(forwarded!));
+            Assert.DoesNotContain("\"seq\"", File.ReadAllText(HintShareStore.PathFor(_store, "protocol-test~team")));
+        }
+    }
+
+    [Fact]
+    public void AStoredHintReachesItsPlayerOnTheirFirstCatchUpOnly()
+    {
+        var port = StartEngine(new RelayRules { CrossWorldHints = true });
+        using var source = new Wire(port);
+        source.Send(Hello(1, "source"));
+        Assert.NotNull(source.ReceiveType(RelayProtocol.Ready));
+        source.Send(Share(1, 2));
+        Assert.NotNull(source.ReceiveType(RelayProtocol.HintShareStored));
+
+        using var late = new Wire(port);
+        late.Send(Hello(2, "late"));
+        Assert.NotNull(late.ReceiveType(RelayProtocol.Ready));
+        Assert.Single(CatchUp(late));
+        Assert.Empty(CatchUp(late));
+        Assert.Empty(CatchUp(source));
+    }
+
+    [Fact]
+    public void SharingOffStoresNothingAndTurningItOnDeliversWhatWasStored()
+    {
+        var port = StartEngine(new RelayRules { CrossWorldHints = true });
+        using var source = new Wire(port);
+        source.Send(Hello(1, "source"));
+        Assert.NotNull(source.ReceiveType(RelayProtocol.Ready));
+        source.Send(Share(1, 2, stoneKey: 7));
+        Assert.NotNull(source.ReceiveType(RelayProtocol.HintShareStored));
+
+        _engine!.SubmitCommand("/rule cross-world-hints off");
+        Assert.Contains("\"crossWorldHints\":false", source.ReceiveWhere(line =>
+            RelayProtocol.ExtractStringField(line, "type") == RelayProtocol.SessionMeta
+            && line.Contains("\"crossWorldHints\":false"), timeoutMs: 10000));
+        source.Send(Share(1, 2, stoneKey: 8));
+        Assert.Null(source.ReceiveType(RelayProtocol.HintShareStored, timeoutMs: 400));
+
+        using var target = new Wire(port);
+        target.Send(Hello(2, "target"));
+        Assert.NotNull(target.ReceiveType(RelayProtocol.Ready));
+        Assert.Empty(CatchUp(target));
+
+        _engine.SubmitCommand("/rule cross-world-hints on");
+        var delivered = target.ReceiveWhere(IsShare, timeoutMs: 10000);
+        Assert.Contains("\"stoneKey\":7", delivered);
+        Assert.Null(target.ReceiveWhere(IsShare, timeoutMs: 400));
+    }
+
+    [Fact]
+    public void SharedHintsNeedCheckInfoThatUsesHints()
+    {
+        var port = StartEngine(new RelayRules { CrossWorldHints = true, CheckInfo = CheckInfo.Stone });
+        using var source = new Wire(port);
+        source.Send(Hello(1, "source"));
+        Assert.Contains("\"crossWorldHints\":true", source.ReceiveType(RelayProtocol.SessionMeta));
+        source.Send(Share(1, 2));
+        Assert.Null(source.ReceiveType(RelayProtocol.HintShareStored, timeoutMs: 400));
+        Assert.False(File.Exists(HintShareStore.PathFor(_store, "protocol-test~team")));
+    }
+
+    [Fact]
+    public void Allowlist_BindsHintSharesToTheSenderAndTheTargetsWorld()
+    {
+        var client = new VerifiedClientIdentity("protocol-test", "settings", "team", 1, 2);
+        var frame = Share(1, 2);
+        Assert.True(SideChannelPolicy.IsRoomPacketAllowed(frame, client));
+        Assert.False(SideChannelPolicy.IsRoomPacketAllowed(frame, client with { PlayerId = 2 }));
+        Assert.False(SideChannelPolicy.IsRoomPacketAllowed(frame, client with { TeamId = "rivals" }));
+        Assert.False(SideChannelPolicy.IsRoomPacketAllowed(frame.Replace("\"targetPlayer\":2", "\"targetPlayer\":1"), client));
+        Assert.False(SideChannelPolicy.IsRoomPacketAllowed(frame.Replace("\"targetPlayer\":2", "\"targetPlayer\":0"), client));
+        Assert.False(SideChannelPolicy.IsRoomPacketAllowed(
+            frame.Replace("\"targetPlayer\":2", "\"targetPlayer\":3").Replace("\"world\":2", "\"world\":3"), client));
+        Assert.False(SideChannelPolicy.IsRoomPacketAllowed(frame.Replace("\"world\":2", "\"world\":1"), client));
+        Assert.False(SideChannelPolicy.IsRoomPacketAllowed(frame.Replace("\"stoneKey\":7", "\"stoneKey\":256"), client));
+        Assert.False(SideChannelPolicy.IsRoomPacketAllowed(
+            frame.Replace("\"stone\":\"OOT Lost Woods\"", $"\"stone\":\"{new string('x', HintShare.MaxLineBytes)}\""), client));
+    }
+
     [Fact]
     public void MaintenanceLeaseExcludesConcurrentUse()
     {

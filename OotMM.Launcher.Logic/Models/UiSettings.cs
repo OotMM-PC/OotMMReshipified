@@ -26,6 +26,7 @@ public sealed class UiSettings
     public OotMM.Core.Relay.CheckInfo HostCheckInfo { get; set; } = OotMM.Core.Relay.CheckInfo.Hints;
     public bool HostEntranceMap { get; set; } = true;
     public bool HostHints { get; set; } = true;
+    public bool HostCrossWorldHints { get; set; }
 
     public bool HostContentFilters
     {

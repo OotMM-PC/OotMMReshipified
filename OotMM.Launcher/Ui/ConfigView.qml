@@ -291,6 +291,16 @@ Item {
                 }
 
                 Chip {
+                    visible: view.vm.showMultiworld && view.vm.hostRelay && (view.vm.hostCheckInfo === 1 || view.vm.hostCheckInfo === 2)
+                    text: "Shared hints"
+                    lit: view.vm.hostCrossWorldHints
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 500
+                    ToolTip.text: "Server rule: a gossip hint about another player's world is also given to that player, now or when they next join."
+                    onClicked: view.vm.hostCrossWorldHints = !view.vm.hostCrossWorldHints
+                }
+
+                Chip {
                     visible: view.vm.showMultiworld && view.vm.hostRelay
                     text: "Entrance map"
                     lit: view.vm.hostEntranceMap

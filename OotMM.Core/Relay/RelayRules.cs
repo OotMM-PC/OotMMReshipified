@@ -97,6 +97,8 @@ public static class CheckInfos
         ?? (metaLine.Contains("\"contentFilters\":false") ? CheckInfo.Hints : CheckInfo.Stone);
 
     public static bool ContentFilters(CheckInfo info) => info is CheckInfo.HintsThenStone or CheckInfo.Stone or CheckInfo.Always;
+
+    public static bool UsesHints(CheckInfo info) => info is CheckInfo.Hints or CheckInfo.HintsThenStone;
 }
 
 public sealed class RelayRules
@@ -115,6 +117,7 @@ public sealed class RelayRules
     public CheckInfo CheckInfo { get; set; } = CheckInfo.Hints;
     public bool EntranceMap { get; set; } = true;
     public bool Hints { get; set; } = true;
+    public bool CrossWorldHints { get; set; }
     public TrapTuning Traps { get; set; } = new();
 }
 
@@ -159,6 +162,9 @@ public static class SideChannelPolicy
                        && RelayProtocol.ExtractIntField(line, "playerCount") == client.PlayerCount
                        && RelayProtocol.ExtractStringField(line, "settingsHash") == client.SettingsHash;
             }
+            case RelayProtocol.HintShare:
+                return HintShare.Parse(line) is { } share && share.SeedId == client.Room && share.TeamId == client.TeamId
+                       && share.SourcePlayer == client.PlayerId && share.TargetPlayer <= client.PlayerCount;
             case PresencePackets.PlayerState:
                 return GameInfo.TryFromSeedTag(RelayProtocol.ExtractStringField(line, "game")) is not null
                        && sourcePlayer == client.PlayerId;

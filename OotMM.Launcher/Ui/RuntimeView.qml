@@ -7,6 +7,8 @@ Item {
 
     property var vm
 
+    onVmChanged: Qt.callLater(gameArea.report)
+
     Rectangle {
         anchors.fill: parent
         color: theme.bgDeep

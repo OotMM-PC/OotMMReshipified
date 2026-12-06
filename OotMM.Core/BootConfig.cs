@@ -18,6 +18,7 @@ public sealed class BootConfig
     public string SelftestMode { get; set; } = "";
     public bool AllowDebugMenus { get; set; }
     public bool OpenFileSelect { get; set; }
+    public bool ContinueFileSelection { get; set; }
     public int MultiworldProtocol { get; set; } = 3;
     public Game BootGame { get; set; } = Game.Oot;
     public uint? BootEntrance { get; set; }
@@ -44,6 +45,8 @@ public sealed class BootConfig
         outText.Append(",\"allowDebugMenus\":").Append(AllowDebugMenus ? "true" : "false");
         if (OpenFileSelect)
             outText.Append(",\"openFileSelect\":true");
+        if (ContinueFileSelection)
+            outText.Append(",\"continueFileSelection\":true");
         if (MultiworldProtocol != 3)
         {
             outText.Append(",\"multiworldProtocol\":").Append(MultiworldProtocol);
@@ -137,6 +140,13 @@ public sealed class BootConfig
                 if (fileSelect.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                     return null;
                 config.OpenFileSelect = fileSelect.GetBoolean();
+            }
+
+            if (root.TryGetProperty("continueFileSelection", out var continueSelection))
+            {
+                if (continueSelection.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    return null;
+                config.ContinueFileSelection = continueSelection.GetBoolean();
             }
 
             if (root.TryGetProperty("multiworldProtocol", out var protocol)

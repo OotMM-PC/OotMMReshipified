@@ -15,6 +15,14 @@ public class BootConfigTests
     }
 
     [Fact]
+    public void ContinuedSelectionIsExplicitAndRejectsAmbiguousValues()
+    {
+        Assert.False(BootConfig.Parse("{}")!.ContinueFileSelection);
+        Assert.True(BootConfig.Parse(new BootConfig { ContinueFileSelection = true }.Serialize())!.ContinueFileSelection);
+        Assert.Null(BootConfig.Parse("{\"continueFileSelection\":1}"));
+    }
+
+    [Fact]
     public void Serialize_OmitsEmptyAndDefaultFields()
     {
         var config = new BootConfig

@@ -27,6 +27,8 @@ public sealed class SessionCoordinator : IDisposable
     private DateTime _handoffDeadline;
     private uint? _launchEntrance;
     private uint? _launchOotAge;
+    private bool _launchFileSelect;
+    private bool _launchContinueSelection;
     private DateTime _launchedAt;
     private int _launchRetries;
     private bool _relaunching;
@@ -665,6 +667,7 @@ public sealed class SessionCoordinator : IDisposable
         if (compatibilityError is not null) return compatibilityError;
         var boot = SessionPaths.MakeBootConfig(_session, ActiveGame, bootEntrance, ootAge);
         boot.OpenFileSelect = _session.OpenFileSelect;
+        boot.ContinueFileSelection = _session.ContinueFileSelection;
         MmSaveSource? selectedMm = null;
         if ((ActiveGame == Game.Mm || SharedResourceFamilies.AnyEnabled(_session.Seed))
             && _session.LogicalSlot is { } slot)
@@ -751,11 +754,14 @@ public sealed class SessionCoordinator : IDisposable
 
         _launchEntrance = bootEntrance;
         _launchOotAge = ootAge;
+        _launchFileSelect = _session.OpenFileSelect;
+        _launchContinueSelection = _session.ContinueFileSelection;
         _launchedAt = DateTime.UtcNow;
         if (!_relaunching) _launchRetries = 0;
         _relaunching = false;
         _outboxOffset = DurableFile.ReadOffset(ActiveOutboxCursor) ?? 0;
         _session.OpenFileSelect = false;
+        _session.ContinueFileSelection = false;
         _lastNativeSaveRequest = 0;
         _pendingTransition = null;
         _ipcSettingsDirty = true;
@@ -862,6 +868,8 @@ public sealed class SessionCoordinator : IDisposable
                 LogEvent($"Starting {GameInfo.Title(ActiveGame)} again.");
                 _process.Dispose();
                 _process = null;
+                _session.OpenFileSelect = _launchFileSelect;
+                _session.ContinueFileSelection = _launchContinueSelection;
                 StartActiveGame(_launchEntrance, _launchOotAge);
                 return;
             }
@@ -2031,6 +2039,7 @@ public sealed class SessionCoordinator : IDisposable
         }
         _lastNativeSaveRequest = request.RequestId;
         selected.OpenFileSelect = true;
+        selected.ContinueFileSelection = true;
         _ended = true;
         _timer.Stop();
         _focusTimer.Stop();

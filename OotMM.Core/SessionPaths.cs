@@ -124,6 +124,7 @@ public sealed class Session
     public required Seed Seed { get; init; }
     public bool AllowDebugMenus { get; set; }
     public bool OpenFileSelect { get; set; }
+    public bool ContinueFileSelection { get; set; }
 
     public bool V4Planned { get; init; }
 

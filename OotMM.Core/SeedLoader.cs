@@ -417,10 +417,52 @@ public static class SeedLoader
                 sceneRefs,
                 OptionalU32(entry, "instance"),
                 OptionalU32(entry, "room"),
-                OptionalU32(entry, "entrance")));
+                OptionalU32(entry, "entrance"))
+            {
+                Doors = ParsePlaceLinks(entry, "doors"),
+                Neighbours = ParsePlaceLinks(entry, "neighbours"),
+            });
+        }
+
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        if (places.Any(place => !ids.Add(place.Id)))
+        {
+            throw new SeedLoadException("Seed place ids must be unique");
+        }
+
+        if (places.SelectMany(place => place.Doors.Concat(place.Neighbours)).Any(link => !ids.Contains(link.To)))
+        {
+            throw new SeedLoadException("Seed place links must lead to places in the seed");
         }
 
         return places;
+    }
+
+    private static List<TrackerPlaceLink> ParsePlaceLinks(JsonElement place, string key)
+    {
+        var links = new List<TrackerPlaceLink>();
+        if (!place.TryGetProperty(key, out var array))
+        {
+            return links;
+        }
+
+        if (array.ValueKind != JsonValueKind.Array)
+        {
+            throw new SeedLoadException($"Seed place {key} must be an array");
+        }
+
+        foreach (var link in array.EnumerateArray())
+        {
+            if (link.ValueKind != JsonValueKind.Object || !link.TryGetProperty("entrance", out var entrance)
+                || entrance.ValueKind != JsonValueKind.String)
+            {
+                throw new SeedLoadException($"Seed place {key} must be objects with an entrance string");
+            }
+
+            links.Add(new TrackerPlaceLink(entrance.GetString()!, RequiredString(link, "to")));
+        }
+
+        return links;
     }
 
     private static List<GossipHint> ParseGossipHints(JsonElement root)

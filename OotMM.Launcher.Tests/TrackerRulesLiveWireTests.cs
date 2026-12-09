@@ -115,5 +115,11 @@ public sealed class TrackerRulesLiveWireTests : IDisposable
         Assert.Equal(TrackerPreset.All, player.TrackerPreset);
         Assert.Equal(CheckInfo.Always, player.CheckInfo);
         Assert.True(changes >= 2);
+        Assert.False(player.DiscoveredAreas);
+
+        var before = changes;
+        _engine.SubmitCommand("/rule discovered-areas on");
+        PumpUntil(() => player.DiscoveredAreas == true);
+        Assert.True(changes > before);
     }
 }

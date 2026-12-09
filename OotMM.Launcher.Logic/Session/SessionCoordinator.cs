@@ -305,6 +305,8 @@ public sealed class SessionCoordinator : IDisposable
     /// <summary>The seed's entrance map, or null when no map pictures are installed.</summary>
     public EntranceMap? EntranceMap => _entranceMap;
 
+    public bool KnowsEntrance(string key) => _entranceMap?.Knows(key) ?? true;
+
     public MapPosition? MapPosition => _entranceMap?.Position;
 
     /// <summary>Where the running game last said the player is; null while no gameplay is running.</summary>

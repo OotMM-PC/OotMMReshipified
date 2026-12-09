@@ -63,7 +63,7 @@ foreach (var arg in args)
                               + "usage: ootmm_server [port] [--pvp] [--friendly-fire] [--pvp-damage=<percent>]\n"
                               + "                    [--death-link=off|team|global] [--tracker=<preset>]\n"
                               + "                    [--check-info=off|hints|hintsThenStone|stone|always]\n"
-                              + "                    [--cross-world-hints] [--no-entrance-map] [--no-hints]\n"
+                              + "                    [--cross-world-hints] [--discovered-areas] [--no-entrance-map] [--no-hints]\n"
                               + "       ootmm_server --register-manifest [--world-state <dir>]\n"
                               + "                    <player1-seed> ... <playerN-seed>\n\n"
                               + "Normal settings load from server.properties next to the executable.");
@@ -85,6 +85,9 @@ foreach (var arg in args)
             continue;
         case "--cross-world-hints":
             config.Rules.CrossWorldHints = true;
+            continue;
+        case "--discovered-areas":
+            config.Rules.DiscoveredAreas = true;
             continue;
     }
 

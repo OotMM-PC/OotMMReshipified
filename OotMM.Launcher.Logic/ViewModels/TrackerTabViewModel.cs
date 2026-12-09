@@ -49,6 +49,10 @@ public sealed record TrackerScope(
 
     public bool MmHints { get; init; }
 
+    public int AreaRevision { get; init; }
+
+    public bool DiscoveredAreas { get; init; }
+
     public string OotUnlockStone { get; init; } = "";
 
     public string MmUnlockStone { get; init; } = "";
@@ -228,6 +232,9 @@ public sealed class TrackerTabViewModel : ViewModelBase
     private string _mmContentBits = "0";
     private int _scrollResetToken;
     private bool _showHints;
+    private CurrentAreaMode _areaMode = CurrentAreaMode.Doors;
+    private Func<string, CurrentAreaMode, bool, TrackerArea>? _areaSource;
+    private TrackerArea? _area;
     private CheckRowViewModel? _hintRow;
 
     private static readonly (string Label, ContentClass Kind)[] ContentKinds =
@@ -258,6 +265,44 @@ public sealed class TrackerTabViewModel : ViewModelBase
             }
         }
     }
+
+    public void SetAreaSource(Func<string, CurrentAreaMode, bool, TrackerArea>? source)
+    {
+        _areaSource = source;
+        AreaChanged();
+    }
+
+    public CurrentAreaMode AreaMode
+    {
+        get => _areaMode;
+        internal set
+        {
+            if (Set(ref _areaMode, value))
+            {
+                AreaChanged();
+            }
+        }
+    }
+
+    private void UpdateArea() =>
+        _area = _areaSource is { } source && _scope.CurrentPlaceId is { } place
+            ? source(place, _areaMode, _scope.DiscoveredAreas)
+            : null;
+
+    private void AreaChanged()
+    {
+        UpdateArea();
+        if (_view == TrackerView.CurrentArea)
+        {
+            FiltersChanged();
+        }
+    }
+
+    private bool InArea(IReadOnlyList<string> places) =>
+        _scope.CurrentPlaceId is { } place
+        && (_area is { } area ? places.Any(area.PlaceIds.Contains) : places.Contains(place));
+
+    private string AreaName => _area is { Name.Length: > 0 } area ? area.Name : _scope.CurrentPlaceName;
 
     public bool HintOpen => _hintRow is not null;
 
@@ -420,8 +465,14 @@ public sealed class TrackerTabViewModel : ViewModelBase
         }
 
         var gameChanged = scope.CurrentGame != _scope.CurrentGame;
-        var placeChanged = gameChanged || scope.CurrentPlaceId != _scope.CurrentPlaceId;
+        var placeChanged = gameChanged || scope.CurrentPlaceId != _scope.CurrentPlaceId
+                           || scope.AreaRevision != _scope.AreaRevision || scope.DiscoveredAreas != _scope.DiscoveredAreas;
         _scope = scope;
+        if (placeChanged)
+        {
+            UpdateArea();
+        }
+
         if (!scope.OotContents && _ootContentFilter != 0)
         {
             _ootContentFilter = 0;
@@ -493,7 +544,7 @@ public sealed class TrackerTabViewModel : ViewModelBase
 
     private bool InScope(CheckRowViewModel row) => _view switch
     {
-        TrackerView.CurrentArea => _scope.CurrentPlaceId is { } place && row.Places.Contains(place),
+        TrackerView.CurrentArea => InArea(row.Places),
         null => false,
         _ => ViewShows(GameOf(row)),
     };
@@ -942,8 +993,8 @@ public sealed class TrackerTabViewModel : ViewModelBase
         }
 
         var game = region.Name.StartsWith("MM_", StringComparison.Ordinal) ? Game.Mm : Game.Oot;
-        var here = _views.Contains(TrackerView.CurrentArea) && _scope.CurrentPlaceId is { } place
-                   && _allChecks.Any(row => row.Region == region.Name && row.Places.Contains(place));
+        var here = _views.Contains(TrackerView.CurrentArea)
+                   && _allChecks.Any(row => row.Region == region.Name && InArea(row.Places));
         CloseGossipList();
         if (LevelOf(game) != TrackerLevel.Game)
         {
@@ -982,8 +1033,7 @@ public sealed class TrackerTabViewModel : ViewModelBase
             return;
         }
 
-        var here = _views.Contains(TrackerView.CurrentArea) && _scope.CurrentPlaceId is { } place
-                   && target.Places.Contains(place);
+        var here = _views.Contains(TrackerView.CurrentArea) && InArea(target.Places);
         if (LevelOf(check.Game) != TrackerLevel.Game && !here)
         {
             UnreachableNotice(check.Game);
@@ -1151,7 +1201,7 @@ public sealed class TrackerTabViewModel : ViewModelBase
             var count = _allChecks.Count(r => InScope(r) && r.InLogic && !r.Collected);
             return _view switch
             {
-                TrackerView.CurrentArea => $"{count} in logic in {_scope.CurrentPlaceName}",
+                TrackerView.CurrentArea => $"{count} in logic in {AreaName}",
                 TrackerView.CurrentGame when _scope.CurrentGame is { } game => $"{count} in logic in {GameInfo.Title(game)}",
                 TrackerView.Oot => $"{count} in logic in {GameInfo.Title(Game.Oot)}",
                 TrackerView.Mm => $"{count} in logic in {GameInfo.Title(Game.Mm)}",

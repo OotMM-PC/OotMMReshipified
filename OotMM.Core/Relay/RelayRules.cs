@@ -118,6 +118,7 @@ public sealed class RelayRules
     public bool EntranceMap { get; set; } = true;
     public bool Hints { get; set; } = true;
     public bool CrossWorldHints { get; set; }
+    public bool DiscoveredAreas { get; set; }
     public TrapTuning Traps { get; set; } = new();
 
     public RelayRules Clone() => new()
@@ -135,6 +136,7 @@ public sealed class RelayRules
         EntranceMap = EntranceMap,
         Hints = Hints,
         CrossWorldHints = CrossWorldHints,
+        DiscoveredAreas = DiscoveredAreas,
         Traps = Traps.Normalized(),
     };
 
@@ -144,12 +146,13 @@ public sealed class RelayRules
         && TimerMinPercent == other.TimerMinPercent && TimerMaxPercent == other.TimerMaxPercent
         && AllowManifestBootstrap == other.AllowManifestBootstrap && Tracker == other.Tracker
         && CheckInfo == other.CheckInfo && EntranceMap == other.EntranceMap && Hints == other.Hints
-        && CrossWorldHints == other.CrossWorldHints && Traps.SameAs(other.Traps);
+        && CrossWorldHints == other.CrossWorldHints && DiscoveredAreas == other.DiscoveredAreas && Traps.SameAs(other.Traps);
 
     public IEnumerable<string> Summary()
     {
         yield return $"tracker and hints: tracker {TrackerPresets.Tag(Tracker)}, check info {CheckInfos.Tag(CheckInfo)}"
-                     + $", cross-world hints {OnOff(CrossWorldHints)}, hints {OnOff(Hints)}, entrance map {OnOff(EntranceMap)}";
+                     + $", cross-world hints {OnOff(CrossWorldHints)}, hints {OnOff(Hints)}, entrance map {OnOff(EntranceMap)}"
+                     + $", discovered areas {OnOff(DiscoveredAreas)}";
         yield return Pvp
             ? $"pvp: on, {PvpDamage.Clamp(PvpDamagePercent)}% damage, friendly fire {OnOff(FriendlyFire)}"
             : "pvp: off";

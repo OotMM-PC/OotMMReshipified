@@ -522,6 +522,20 @@ Popup {
                         }
 
                         RuleRow {
+                            name: "Discovered areas only"
+                            description: "The tracker's Current area only follows entrances a player has gone through, for its grottos and interiors and for nearby areas. Entrances the seed does not shuffle always count."
+                            offNote: "Turn the tracker on first."
+                            off: trackerPage.trackerOff
+                            propertyKey: "discovered-areas"
+                            changeKey: "areas"
+                            RuleSwitch {
+                                enabled: popup.editable && !trackerPage.trackerOff
+                                on: popup.rev >= 0 && !!popup.rules && popup.rules.discoveredAreas
+                                onFlipped: value => popup.rules.discoveredAreas = value
+                            }
+                        }
+
+                        RuleRow {
                             visible: !popup.solo
                             name: "Cross-world hints"
                             nameColor: theme.hint

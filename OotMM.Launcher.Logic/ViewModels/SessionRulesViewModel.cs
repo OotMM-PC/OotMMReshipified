@@ -34,7 +34,7 @@ public sealed class SessionRulesViewModel : ViewModelBase
 
     private static readonly Dictionary<string, string[]> SectionKeys = new()
     {
-        ["tracker"] = ["tracker", "info", "cross", "hints", "map"],
+        ["tracker"] = ["tracker", "areas", "info", "cross", "hints", "map"],
         ["combat"] = ["pvp", "pvpDamage", "ff"],
         ["deathlink"] = ["deathLink"],
         ["traps"] = ["traps"],
@@ -131,6 +131,12 @@ public sealed class SessionRulesViewModel : ViewModelBase
         set => Edit(r => r.CrossWorldHints = value);
     }
 
+    public bool DiscoveredAreas
+    {
+        get => Shown.DiscoveredAreas;
+        set => Edit(r => r.DiscoveredAreas = value);
+    }
+
     public bool Hints
     {
         get => Shown.Hints;
@@ -216,7 +222,8 @@ public sealed class SessionRulesViewModel : ViewModelBase
 
         return key switch
         {
-            "tracker" => TrackerLabels[(int)rules.Tracker],
+            "tracker" => TrackerLabels[(int)rules.Tracker]
+                         + (rules.DiscoveredAreas && rules.Tracker != TrackerPreset.Off ? ", discovered areas only" : ""),
             "info" => CheckInfoLabels[(int)rules.CheckInfo]
                       + (!IsSolo && CheckInfos.UsesHints(rules.CheckInfo) && rules.CrossWorldHints ? ", cross-world" : ""),
             "pvp" => rules.Pvp
@@ -231,7 +238,7 @@ public sealed class SessionRulesViewModel : ViewModelBase
 
     public bool SummaryChanged(string key) => Applied is { } rules && key switch
     {
-        "tracker" => IsChanged(rules, "tracker"),
+        "tracker" => IsChanged(rules, "tracker") || IsChanged(rules, "areas"),
         "info" => IsChanged(rules, "info") || (!IsSolo && IsChanged(rules, "cross")),
         "pvp" => IsChanged(rules, "pvp") || IsChanged(rules, "pvpDamage") || IsChanged(rules, "ff"),
         "deathlink" => IsChanged(rules, "deathLink"),
@@ -273,6 +280,7 @@ public sealed class SessionRulesViewModel : ViewModelBase
             case "tracker":
                 _draft.Tracker = Defaults.Tracker;
                 _draft.CheckInfo = Defaults.CheckInfo;
+                _draft.DiscoveredAreas = Defaults.DiscoveredAreas;
                 if (!IsSolo)
                 {
                     _draft.CrossWorldHints = Defaults.CrossWorldHints;
@@ -390,6 +398,7 @@ public sealed class SessionRulesViewModel : ViewModelBase
         "tracker" => rules.Tracker != Defaults.Tracker,
         "info" => rules.CheckInfo != Defaults.CheckInfo,
         "cross" => rules.CrossWorldHints != Defaults.CrossWorldHints,
+        "areas" => rules.DiscoveredAreas != Defaults.DiscoveredAreas,
         "hints" => rules.Hints != Defaults.Hints,
         "map" => rules.EntranceMap != Defaults.EntranceMap,
         "pvp" => rules.Pvp != Defaults.Pvp,
@@ -443,7 +452,7 @@ public sealed class SessionRulesViewModel : ViewModelBase
         foreach (var name in new[]
                  {
                      nameof(Mode), nameof(IsPlayer), nameof(IsSolo), nameof(InSession), nameof(HasRules), nameof(Editable),
-                     nameof(Tracker), nameof(CheckInfo), nameof(CrossWorldHints), nameof(Hints), nameof(EntranceMap),
+                     nameof(Tracker), nameof(CheckInfo), nameof(CrossWorldHints), nameof(DiscoveredAreas), nameof(Hints), nameof(EntranceMap),
                      nameof(Pvp), nameof(PvpDamage), nameof(FriendlyFire), nameof(DeathLink), nameof(TimerEnabled),
                      nameof(TimerMin), nameof(TimerMax), nameof(UsesHints), nameof(Dirty), nameof(CanApply),
                      nameof(ChangedCount), nameof(SummaryCount), nameof(ConnectionStatus), nameof(RelayPortText),

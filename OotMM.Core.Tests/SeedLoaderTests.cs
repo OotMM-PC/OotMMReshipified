@@ -91,6 +91,75 @@ public class SeedLoaderTests
     }
 
     [Fact]
+    public void PlacesWidenByModeFollowingOnlyKnownEntrances()
+    {
+        var seed = SeedLoader.LoadFromJson(MutateValid(root =>
+            root["places"] = JsonNode.Parse("""
+                [
+                  {"id":"FIELD","game":"oot","name":"Hyrule Field","scenes":[{"game":"oot","scene":81}],
+                   "doors":[{"entrance":"FIELD_HOLE","to":"GROTTO"}],
+                   "neighbours":[{"entrance":"FIELD_TO_KAK","to":"KAK"},{"entrance":"FIELD_TO_MARKET","to":"MARKET"}]},
+                  {"id":"MARKET","game":"oot","name":"Market","scenes":[{"game":"oot","scene":32}],
+                   "doors":[{"entrance":"MARKET_SHOP","to":"SHOP"},{"entrance":"","to":"DOG"}],
+                   "neighbours":[{"entrance":"MARKET_TO_FIELD","to":"FIELD"}]},
+                  {"id":"KAK","game":"oot","name":"Kakariko","scenes":[{"game":"oot","scene":82}],"doors":[{"entrance":"KAK_BACK","to":"BACK"}]},
+                  {"id":"SHOP","game":"oot","name":"Shop","scenes":[{"game":"oot","scene":49}],"doors":[{"entrance":"SHOP_BACK","to":"BACK"}]},
+                  {"id":"BACK","game":"oot","name":"Shop Back","scenes":[{"game":"oot","scene":50}]},
+                  {"id":"DOG","game":"oot","name":"Dog House","scenes":[{"game":"oot","scene":51}]},
+                  {"id":"GROTTO","game":"oot","name":"Grotto","scenes":[{"game":"oot","scene":62}],"instance":0},
+                  {"id":"DUNGEON","game":"oot","name":"Dungeon","scenes":[{"game":"oot","scene":0}],"neighbours":[{"entrance":"DUNGEON_EXIT","to":"KAK"}]}
+                ]
+                """)));
+        bool All(string key) => true;
+        string[] Ids(TrackerArea area) => [.. area.PlaceIds.Order()];
+
+        Assert.Equal([new TrackerPlaceLink("FIELD_HOLE", "GROTTO")], seed.Places[0].Doors);
+        Assert.Equal("", seed.Places[1].Doors[1].Entrance);
+        Assert.Empty(seed.Places[4].Neighbours);
+
+        Assert.Equal(["GROTTO"], Ids(seed.AreaAround("GROTTO", CurrentAreaMode.Place, All)));
+        Assert.Equal("Grotto", seed.AreaAround("GROTTO", CurrentAreaMode.Place, All).Name);
+
+        var grotto = seed.AreaAround("GROTTO", CurrentAreaMode.Doors, All);
+        Assert.Equal("Hyrule Field", grotto.Name);
+        Assert.Equal(["FIELD", "GROTTO"], Ids(grotto));
+
+        var shop = seed.AreaAround("SHOP", CurrentAreaMode.Doors, All);
+        Assert.Equal("Market", shop.Name);
+        Assert.Equal(["BACK", "DOG", "MARKET", "SHOP"], Ids(shop));
+
+        var back = seed.AreaAround("BACK", CurrentAreaMode.Doors, All);
+        Assert.Equal("Shop Back", back.Name);
+        Assert.Equal(["BACK", "DOG", "KAK", "MARKET", "SHOP"], Ids(back));
+
+        var nearby = seed.AreaAround("GROTTO", CurrentAreaMode.Nearby, All);
+        Assert.Equal("Hyrule Field and nearby", nearby.Name);
+        Assert.Equal(["FIELD", "GROTTO", "KAK", "MARKET"], Ids(nearby));
+        Assert.Equal("Dungeon and nearby", seed.AreaAround("DUNGEON", CurrentAreaMode.Nearby, All).Name);
+        Assert.Equal("Shop Back and nearby", seed.AreaAround("BACK", CurrentAreaMode.Nearby, All).Name);
+
+        bool Known(string key) => key is "FIELD_TO_KAK" or "SHOP_BACK";
+        Assert.Equal(["GROTTO"], Ids(seed.AreaAround("GROTTO", CurrentAreaMode.Doors, Known)));
+        Assert.Equal(["FIELD", "KAK"], Ids(seed.AreaAround("FIELD", CurrentAreaMode.Nearby, Known)));
+        Assert.Equal(["DOG", "MARKET"], Ids(seed.AreaAround("MARKET", CurrentAreaMode.Doors, Known)));
+        Assert.Equal(["BACK", "SHOP"], Ids(seed.AreaAround("BACK", CurrentAreaMode.Doors, Known)));
+        Assert.Equal("Dungeon", seed.AreaAround("DUNGEON", CurrentAreaMode.Nearby, Known).Name);
+
+        Assert.Equal(["unknown"], Ids(seed.AreaAround("unknown", CurrentAreaMode.Nearby, All)));
+        Assert.Throws<SeedLoadException>(() => SeedLoader.LoadFromJson(MutateValid(root =>
+            root["places"] = JsonNode.Parse("""[{"id":"x","game":"oot","name":"X","scenes":[],"doors":[{"to":"y"}]}]"""))));
+    }
+
+    [Fact]
+    public void PlacesNeedUniqueIdsAndLinksToKnownPlaces()
+    {
+        Assert.Throws<SeedLoadException>(() => SeedLoader.LoadFromJson(MutateValid(root =>
+            root["places"] = JsonNode.Parse("""[{"id":"x","game":"oot","name":"X","scenes":[]},{"id":"x","game":"oot","name":"Y","scenes":[]}]"""))));
+        Assert.Throws<SeedLoadException>(() => SeedLoader.LoadFromJson(MutateValid(root =>
+            root["places"] = JsonNode.Parse("""[{"id":"x","game":"oot","name":"X","scenes":[],"neighbours":[{"entrance":"","to":"y"}]}]"""))));
+    }
+
+    [Fact]
     public void ValidSeed_ParsesIdentityAndScalars()
     {
         var seed = SeedLoader.LoadFromJson(ValidJson());

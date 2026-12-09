@@ -73,8 +73,11 @@ public sealed class RuntimeViewModel : ViewModelBase
             EntranceMapChanged = ApplyEntranceMap,
             HintButton = settings.HintButton,
             HintButtonChanged = ApplyHintButton,
+            CurrentAreaIndex = settings.CurrentArea,
+            CurrentAreaChanged = ApplyCurrentArea,
         };
         Tracker.ShowHints = settings.HintButton;
+        Tracker.AreaMode = (CurrentAreaMode)Options.CurrentAreaIndex;
         Progress = new ProgressTabViewModel();
         Map = new MapTabViewModel();
         _tabs = [Tracker, Log, SessionTab, Options, Progress, Map];
@@ -130,6 +133,8 @@ public sealed class RuntimeViewModel : ViewModelBase
         coordinator.Traps = settings.ToRelayRules().Traps;
         vm.Tracker.ForceUnlockSender = coordinator.ForceUnlock;
         vm.Tracker.FoolishMarker = coordinator.MarkFoolish;
+        vm.Tracker.SetAreaSource((place, mode, discoveredOnly) => coordinator.Session.Seed.AreaAround(place, mode,
+            discoveredOnly ? coordinator.KnowsEntrance : _ => true));
         vm.Map.Attach(coordinator.EntranceMap);
         vm.Options.RestartGame = coordinator.RestartGame;
 
@@ -499,6 +504,13 @@ public sealed class RuntimeViewModel : ViewModelBase
         UpdateHintsRule();
     }
 
+    private void ApplyCurrentArea(CurrentAreaMode mode)
+    {
+        _settings.CurrentArea = (int)mode;
+        _settings.Save();
+        Tracker.AreaMode = mode;
+    }
+
     private void UpdateHintsRule()
     {
         Options.HintsNote = HostRuleNote(_coordinator?.Multiworld?.Hints);
@@ -634,6 +646,7 @@ public sealed class RuntimeViewModel : ViewModelBase
         var location = _coordinator.CurrentLocation;
         var place = _coordinator.CurrentPlace;
         var csmcNever = seed.GetStringSetting("csmc", "always") == "never";
+        var discoveredAreas = sync is null ? _settings.HostDiscoveredAreas : sync.DiscoveredAreas == true;
         var notes = (location is { } here ? new[] { here.Game } : new[] { Game.Oot, Game.Mm })
             .Select(game => TrackerRules.UnlockLine(tracker, stones[game], StoneOfAgony.Name(seed, game), game,
                                                     seed.HasPlaces))
@@ -661,6 +674,8 @@ public sealed class RuntimeViewModel : ViewModelBase
             MmHints = TrackerRules.HintsActive(checkInfo, stones[Game.Mm], csmcNever),
             OotUnlockStone = UnlockStone(Game.Oot),
             MmUnlockStone = UnlockStone(Game.Mm),
+            AreaRevision = discoveredAreas ? _coordinator.EntranceRevision : 0,
+            DiscoveredAreas = discoveredAreas,
         });
 
         string UnlockStone(Game game) =>

@@ -49,6 +49,83 @@ public sealed class Seed
                ?? candidates.FirstOrDefault(p => !p.IsKeyed);
     }
 
+    private Dictionary<string, TrackerPlace>? _placesById;
+    private Dictionary<string, List<(string From, TrackerPlaceLink Link)>>? _doorsInto;
+    /// <summary>The tracker's area around a place, following only links whose entrance <paramref name="known"/> accepts.</summary>
+    public TrackerArea AreaAround(string placeId, CurrentAreaMode mode, Func<string, bool> known)
+    {
+        if (_placesById is null || _doorsInto is null)
+        {
+            _placesById = Places.ToDictionary(place => place.Id, StringComparer.Ordinal);
+            _doorsInto = Places
+                .SelectMany(place => place.Doors.Select(link => (place.Id, link)))
+                .GroupBy(pair => pair.link.To, StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.Ordinal);
+        }
+
+        var ids = new HashSet<string>(StringComparer.Ordinal) { placeId };
+        if (!_placesById.TryGetValue(placeId, out var place))
+        {
+            return new TrackerArea("", ids);
+        }
+
+        if (mode == CurrentAreaMode.Place)
+        {
+            return new TrackerArea(place.Name, ids);
+        }
+
+        bool Follows(TrackerPlaceLink link) => link.Entrance.Length == 0 || known(link.Entrance);
+
+        var visited = new HashSet<string>(StringComparer.Ordinal) { placeId };
+        var back = new Stack<string>([placeId]);
+        while (back.TryPop(out var id))
+        {
+            foreach (var (from, link) in _doorsInto.GetValueOrDefault(id) ?? [])
+            {
+                if (Follows(link) && visited.Add(from))
+                {
+                    back.Push(from);
+                }
+            }
+        }
+
+        var outers = visited
+            .Where(id => id != placeId && !(_doorsInto.GetValueOrDefault(id) ?? []).Any(pair => Follows(pair.Link)))
+            .Select(id => _placesById[id])
+            .ToList();
+
+        var forward = new Stack<string>(visited);
+        ids.UnionWith(forward);
+        while (forward.TryPop(out var id))
+        {
+            foreach (var link in _placesById.GetValueOrDefault(id)?.Doors ?? [])
+            {
+                if (Follows(link) && ids.Add(link.To))
+                {
+                    forward.Push(link.To);
+                }
+            }
+        }
+
+        var name = outers.Count == 1 ? outers[0].Name : place.Name;
+        if (mode == CurrentAreaMode.Nearby)
+        {
+            var nearby = ids
+                .SelectMany(id => _placesById.GetValueOrDefault(id)?.Neighbours ?? [])
+                .Where(Follows)
+                .Select(link => link.To)
+                .Where(id => !ids.Contains(id))
+                .ToList();
+            if (nearby.Count > 0)
+            {
+                ids.UnionWith(nearby);
+                name += " and nearby";
+            }
+        }
+
+        return new TrackerArea(name, ids);
+    }
+
     public IReadOnlyList<EntranceMapping> Entrances { get; init; } = [];
     public IReadOnlyList<StartingItem> StartingItems { get; init; } = [];
 

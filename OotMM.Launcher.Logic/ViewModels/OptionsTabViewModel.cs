@@ -18,6 +18,7 @@ public sealed class OptionsTabViewModel : ViewModelBase
     private bool _entranceMap = true;
     private string _entranceMapNote = "";
     private bool _hintButton;
+    private int _currentAreaIndex = (int)OotMM.Core.CurrentAreaMode.Doors;
     private string _hintsNote = "";
 
     public OptionsTabViewModel(
@@ -84,6 +85,20 @@ public sealed class OptionsTabViewModel : ViewModelBase
             if (Set(ref _fairySpotPads, value))
             {
                 FairySpotPadsChanged?.Invoke(value);
+            }
+        }
+    }
+
+    internal Action<OotMM.Core.CurrentAreaMode>? CurrentAreaChanged { get; set; }
+
+    public int CurrentAreaIndex
+    {
+        get => _currentAreaIndex;
+        set
+        {
+            if (Set(ref _currentAreaIndex, Math.Clamp(value, (int)OotMM.Core.CurrentAreaMode.Place, (int)OotMM.Core.CurrentAreaMode.Nearby)))
+            {
+                CurrentAreaChanged?.Invoke((OotMM.Core.CurrentAreaMode)_currentAreaIndex);
             }
         }
     }

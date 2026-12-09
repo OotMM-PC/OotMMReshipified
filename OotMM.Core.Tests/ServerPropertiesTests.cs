@@ -26,6 +26,7 @@ public class ServerPropertiesTests
             "tracker=noneThenGame",
             "check-info=hintsThenStone",
             "cross-world-hints=on",
+            "discovered-areas=on",
             "hints=no",
             "entrance-map=0",
             "pvp=true",
@@ -51,6 +52,7 @@ public class ServerPropertiesTests
         Assert.Equal(TrackerPreset.NoneThenGame, rules.Tracker);
         Assert.Equal(CheckInfo.HintsThenStone, rules.CheckInfo);
         Assert.True(rules.CrossWorldHints);
+        Assert.True(rules.DiscoveredAreas);
         Assert.False(rules.Hints);
         Assert.False(rules.EntranceMap);
         Assert.True(rules.Pvp);
@@ -130,6 +132,7 @@ public class ServerPropertiesTests
             EntranceMap = false,
             Hints = false,
             CrossWorldHints = true,
+            DiscoveredAreas = true,
             Traps = new TrapTuning { IceBreakoutPercent = 50, FireSeconds = 1.5, Knockback = "10:5-10" },
         };
 

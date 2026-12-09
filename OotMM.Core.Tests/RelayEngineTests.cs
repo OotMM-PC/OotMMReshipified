@@ -631,6 +631,20 @@ public class RelayEngineTests : IDisposable
     }
 
     [Fact]
+    public void TheDiscoveredAreasRuleReachesPlayersAndFollowsTheConsole()
+    {
+        var port = StartEngine(new RelayRules());
+        using var player = new Wire(port);
+        player.Send(Hello(1, "player"));
+        Assert.Contains("\"discoveredAreas\":false", player.ReceiveType(RelayProtocol.SessionMeta));
+
+        _engine!.SubmitCommand("/rule discovered-areas on");
+        Assert.NotNull(player.ReceiveWhere(line =>
+            RelayProtocol.ExtractStringField(line, "type") == RelayProtocol.SessionMeta
+            && line.Contains("\"discoveredAreas\":true"), timeoutMs: 10000));
+    }
+
+    [Fact]
     public void SharingOffStoresNothingAndTurningItOnDeliversWhatWasStored()
     {
         var port = StartEngine(new RelayRules { CrossWorldHints = true });

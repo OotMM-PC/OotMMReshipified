@@ -27,6 +27,7 @@ public sealed class UiSettings
     public bool HostEntranceMap { get; set; } = true;
     public bool HostHints { get; set; } = true;
     public bool HostCrossWorldHints { get; set; }
+    public bool HostDiscoveredAreas { get; set; }
     public bool HostTimerEnabled { get; set; } = true;
     public int HostTimerMin { get; set; }
     public int HostTimerMax { get; set; } = 250;
@@ -65,6 +66,7 @@ public sealed class UiSettings
     public bool StopTransformSlide { get; set; } = true;
     public bool EntranceMap { get; set; } = true;
     public bool HintButton { get; set; }
+    public int CurrentArea { get; set; } = (int)OotMM.Core.CurrentAreaMode.Doors;
     public OotMM.Core.TrapTuning Traps { get; set; } = new();
 
     public double UiScale { get; set; } = 1.0;
@@ -87,6 +89,7 @@ public sealed class UiSettings
             EntranceMap = HostEntranceMap,
             Hints = HostHints,
             CrossWorldHints = HostCrossWorldHints,
+            DiscoveredAreas = HostDiscoveredAreas,
             Traps = (Traps ?? new OotMM.Core.TrapTuning()).Normalized(),
         };
     }
@@ -105,6 +108,7 @@ public sealed class UiSettings
         HostEntranceMap = rules.EntranceMap;
         HostHints = rules.Hints;
         HostCrossWorldHints = rules.CrossWorldHints;
+        HostDiscoveredAreas = rules.DiscoveredAreas;
         Traps = rules.Traps.Normalized();
     }
 

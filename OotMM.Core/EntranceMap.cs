@@ -135,6 +135,9 @@ public sealed class EntranceMap
         }
     }
 
+    /// <summary>Whether the player knows where an entrance leads: the seed does not shuffle it, or it was found.</summary>
+    public bool Knows(string key) => !_shuffled.ContainsKey(key) || _discovered.Contains(key);
+
     /// <summary>The name of the place an entrance leads to in this seed, or empty when unknown.</summary>
     public string DestinationOf(string key) => TargetOf(key)?.Name ?? "";
 

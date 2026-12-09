@@ -105,6 +105,9 @@ public sealed class MultiworldSync : IDisposable
     /// <summary>Whether the server gives hints about a world to its player; null until its rules arrive.</summary>
     public bool? CrossWorldHints { get; private set; }
 
+    /// <summary>Whether the tracker's Current area only follows entrances the player went through; null until its rules arrive.</summary>
+    public bool? DiscoveredAreas { get; private set; }
+
     public TrapTuning Traps { get; private set; } = new();
     public bool TimerEnabled { get; private set; } = true;
     public int TimerMin { get; private set; }
@@ -127,6 +130,7 @@ public sealed class MultiworldSync : IDisposable
             EntranceMap = EntranceMap ?? true,
             Hints = Hints ?? true,
             CrossWorldHints = CrossWorldHints ?? false,
+            DiscoveredAreas = DiscoveredAreas ?? false,
             Traps = Traps.Normalized(),
         }
         : null;
@@ -385,6 +389,15 @@ public sealed class MultiworldSync : IDisposable
                     }
 
                     CrossWorldHints = crossWorldHints;
+                    var discoveredAreas = line.Contains("\"discoveredAreas\":true", StringComparison.Ordinal);
+                    if (DiscoveredAreas is { } knownAreas && knownAreas != discoveredAreas)
+                    {
+                        EventLogged?.Invoke(discoveredAreas
+                            ? "The server limited the tracker's current area to entrances you have gone through."
+                            : "The server stopped limiting the tracker's current area to entrances you have gone through.", true);
+                    }
+
+                    DiscoveredAreas = discoveredAreas;
                     var rules = new List<string>();
                     if (Pvp)
                     {

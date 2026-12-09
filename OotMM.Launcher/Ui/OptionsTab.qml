@@ -112,6 +112,24 @@ ColumnLayout {
         font.pixelSize: 12
     }
 
+    Text {
+        Layout.topMargin: 4
+        text: "Tracker current area"
+        color: theme.text
+        font.family: theme.font
+        font.pixelSize: 13
+    }
+
+    GoldCombo {
+        Layout.fillWidth: true
+        model: ["Just this place", "Grottos and interiors", "Nearby entrances"]
+        currentIndex: tab.vm ? tab.vm.currentAreaIndex : 1
+        onActivated: index => tab.vm.currentAreaIndex = index
+        ToolTip.visible: hovered
+        ToolTip.delay: 500
+        ToolTip.text: "How much the tracker's Current area covers, following this seed's entrances. Just this place: only where you stand. Grottos and interiors: the area plus what its holes, doors and graves lead to. Nearby entrances: also the areas and dungeons its exits lead to, which can be long lists. The server can limit this to entrances you have gone through."
+    }
+
     GoldCheck {
         Layout.fillWidth: true
         text: "Roll into pots to break them (OoT)"

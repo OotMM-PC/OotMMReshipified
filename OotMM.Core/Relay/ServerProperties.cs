@@ -111,7 +111,7 @@ public sealed class ServerProperties
                     Warn($"invalid pvp-damage value '{value}' (expected {PvpDamage.MinPercent}-{PvpDamage.MaxPercent})");
                     break;
                 case "pvp" or "friendly-fire" or "timer-enabled" or "manifest-bootstrap" or "entrance-map"
-                    or "hints" or "cross-world-hints":
+                    or "hints" or "cross-world-hints" or "discovered-areas":
                 {
                     var lowered = value.ToLowerInvariant();
                     var parsed = lowered is "true" or "1" or "yes" or "on";
@@ -129,6 +129,7 @@ public sealed class ServerProperties
                         case "entrance-map": rules.EntranceMap = parsed; break;
                         case "hints": rules.Hints = parsed; break;
                         case "cross-world-hints": rules.CrossWorldHints = parsed; break;
+                        case "discovered-areas": rules.DiscoveredAreas = parsed; break;
                         default: rules.TimerEnabled = parsed; break;
                     }
 
@@ -240,6 +241,9 @@ public sealed class ServerProperties
                + "# With check-info hints or hintsThenStone: a gossip hint a player reads about another\n"
                + "# player's world is also given to that player, now or when they next join.\n"
                + $"cross-world-hints={Bool(rules.CrossWorldHints)}\n\n"
+               + "# Whether the tracker's Current area only follows entrances a player has gone through.\n"
+               + "# Entrances the seed does not shuffle always count.\n"
+               + $"discovered-areas={Bool(rules.DiscoveredAreas)}\n\n"
                + "# Requirement buttons: whether players may use the \"?\" on tracker rows, which lists\n"
                + "# what a check needs. Players turn it on in Options.\n"
                + $"hints={Bool(rules.Hints)}\n\n"

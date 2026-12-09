@@ -92,6 +92,7 @@ public sealed class RelayEngine
         _rules.EntranceMap = rules.EntranceMap;
         _rules.Hints = rules.Hints;
         _rules.CrossWorldHints = rules.CrossWorldHints;
+        _rules.DiscoveredAreas = rules.DiscoveredAreas;
         _rules.Traps = rules.Traps;
         DeliverHintsIfStarted(wasSharing);
     }
@@ -328,6 +329,7 @@ public sealed class RelayEngine
         + $",\"entranceMap\":{(_rules.EntranceMap ? "true" : "false")}"
         + $",\"hints\":{(_rules.Hints ? "true" : "false")}"
         + $",\"crossWorldHints\":{(_rules.CrossWorldHints ? "true" : "false")}"
+        + $",\"discoveredAreas\":{(_rules.DiscoveredAreas ? "true" : "false")}"
         + $",\"traps\":{_rules.Traps.ToMetaJson()}}}\n";
 
     private bool ReceiveFrom(ClientConn client)
@@ -864,7 +866,8 @@ public sealed class RelayEngine
                     + "  /say <session-id> <message...>            broadcast a chat line to a room\n"
                     + "  /rule tracker <preset>                    off, area, areaThenGame, noneThenArea, noneThenGame, all\n"
                     + "  /rule check-info <mode>                   off, hints, hintsThenStone, stone, always\n"
-                    + "  /rule cross-world-hints <on|off>          give hints about a world to its player");
+                    + "  /rule cross-world-hints <on|off>          give hints about a world to its player\n"
+                    + "  /rule discovered-areas <on|off>           Current area only follows entrances players went through");
                 return;
             case "/list-sessions":
                 ListSessions();
@@ -946,8 +949,19 @@ public sealed class RelayEngine
                 }
 
                 return;
+            case "/rule" when parts.Length >= 3 && parts[1] == "discovered-areas":
+                if (parts[2] is "on" or "off")
+                {
+                    _rules.DiscoveredAreas = parts[2] == "on";
+                }
+                else
+                {
+                    Log($"[relay] discovered-areas takes on or off, not '{parts[2]}'");
+                }
+
+                return;
             case "/rule":
-                Log("[relay] usage: /rule tracker <preset>, /rule check-info <mode> or /rule cross-world-hints <on|off> — /help lists the values");
+                Log("[relay] usage: /rule tracker <preset>, /rule check-info <mode>, /rule cross-world-hints <on|off> or /rule discovered-areas <on|off> — /help lists the values");
                 return;
             default:
                 Log($"[relay] unknown command '{parts[0]}' — /help lists commands");

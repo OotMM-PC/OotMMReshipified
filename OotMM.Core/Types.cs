@@ -66,7 +66,22 @@ public sealed record TrackerPlace(
     uint? Entrance)
 {
     public bool IsKeyed => Instance is not null || Room is not null || Entrance is not null;
+
+    public IReadOnlyList<TrackerPlaceLink> Doors { get; init; } = [];
+
+    public IReadOnlyList<TrackerPlaceLink> Neighbours { get; init; } = [];
 }
+
+public sealed record TrackerPlaceLink(string Entrance, string To);
+
+public enum CurrentAreaMode
+{
+    Place,
+    Doors,
+    Nearby,
+}
+
+public sealed record TrackerArea(string Name, IReadOnlySet<string> PlaceIds);
 
 public sealed record ItemPlacement(
     CheckRef Check,
